@@ -1,0 +1,32 @@
+{
+	"schemaVersion": 1,
+	"id": "targetdummy",
+	"version": "${version}",
+	"name": "Target Dummy",
+	"description": "A training dummy that revives in place, regenerates out of combat and can be equipped like a player. Right-click with a stick for an in-game equipment/stats panel; hit it to see damage numbers at the crosshair (crits coloured), healing numbers above it, DPS stats and its health bar. /combat configures all of that, sneak + right-click with a stick (or the panel button) removes the dummy.",
+	"authors": [
+		"WorkBuddy"
+	],
+	"license": "MIT",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.targetdummy.TargetDummyMod"
+		],
+		"client": [
+			"com.targetdummy.client.TargetDummyClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.15.11",
+		"minecraft": "~1.20.1",
+		"java": ">=17",
+		"fabric-api": "*"
+	},
+	"icon": "assets/targetdummy/icon.png",
+	"contact": {
+		"homepage": "https://github.com/wuming0w0/target-dummy",
+		"sources": "https://github.com/wuming0w0/target-dummy",
+		"issues": "https://github.com/wuming0w0/target-dummy/issues"
+	}
+}

@@ -1,0 +1,39 @@
+plugins {
+	id 'net.fabricmc.fabric-loom'
+}
+
+version = "${rootProject.version}+${project.mc_26_3}"
+base { archivesName = 'target-dummy' }
+
+loom {
+	splitEnvironmentSourceSets()
+	mods {
+		"targetdummy" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.mc_26_3}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_26_3}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.api_26_3}"
+}
+
+// 纯 Java 的共用核心（配置数据、DPS 数学）直接编进本 jar，
+// 不依赖 common 模块产物，避免运行时缺类
+sourceSets {
+	main { java { srcDir rootProject.file('common/src/main/java') } }
+}
+
+processResources {
+	def v = project.version
+	inputs.property "version", v
+	filesMatching("fabric.mod.json") { expand "version": v }
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = Integer.parseInt(project.java_26_3)
+	it.options.compilerArgs += ['-Xlint:deprecation']
+}

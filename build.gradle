@@ -1,0 +1,33 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+}
+
+subprojects {
+	apply plugin: 'java'
+
+	group = rootProject.group
+	version = rootProject.version
+
+	repositories {
+		maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+		maven { url = 'https://maven.aliyun.com/repository/public' }
+		mavenCentral()
+	}
+
+	tasks.withType(JavaCompile).configureEach {
+		it.options.encoding = 'UTF-8'
+	}
+
+	// 模组图标是二进制资源，为了让仓库保持纯文本，它以 base64 存在 tools/icon.png.b64，
+	// 打包时再还原成 assets/targetdummy/icon.png。改图标就重新生成这个 b64 文件。
+	tasks.withType(ProcessResources).configureEach {
+		def encoded = rootProject.file('tools/icon.png.b64')
+		if (encoded.exists()) {
+			doLast {
+				def target = new File(destinationDir, 'assets/targetdummy/icon.png')
+				target.parentFile.mkdirs()
+				target.bytes = java.util.Base64.decoder.decode(encoded.text.replaceAll(/\s/, ''))
+			}
+		}
+	}
+}

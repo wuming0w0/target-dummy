@@ -1,0 +1,33 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+*.class
+
+# Loom 开发运行目录（含存档、日志、配置，不入库）
+run/
+remappedSrc/
+.loom-cache/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+bin/
+out/
+
+# 本机构建产物与备份
+*.old
+*.bak
+*-sources.jar
+api-dump/
+
+# 系统垃圾
+.DS_Store
+Thumbs.db
+desktop.ini

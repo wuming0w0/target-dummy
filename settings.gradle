@@ -1,0 +1,16 @@
+pluginManagement {
+	repositories {
+		maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+		maven { url = 'https://maven.aliyun.com/repository/gradle-plugin' }
+		maven { url = 'https://maven.aliyun.com/repository/public' }
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'target-dummy'
+
+include 'common'
+include 'v26_3'
+include 'v1_21_1'
+include 'v1_20_1'

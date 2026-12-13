@@ -1,0 +1,43 @@
+plugins {
+	id 'fabric-loom'
+}
+
+version = "${rootProject.version}+${project.mc_1_20_1}"
+base { archivesName = 'target-dummy' }
+
+loom {
+	splitEnvironmentSourceSets()
+	mods {
+		"targetdummy" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.mc_1_20_1}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_1_20_1}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.api_1_20_1}"
+}
+
+// 1.20.1 与 1.21.1 共用同一份源码：版本差异（网络包 / 面板贴图 / 槽位查找）放在本模块的少量文件里
+sourceSets {
+	main { java {
+		srcDir rootProject.file('legacy/src/main/java')
+		srcDir rootProject.file('common/src/main/java')
+	} }
+	client { java { srcDir rootProject.file('legacy/src/client/java') } }
+}
+
+processResources {
+	def v = project.version
+	inputs.property "version", v
+	filesMatching("fabric.mod.json") { expand "version": v }
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = Integer.parseInt(project.java_1_20_1)
+	it.options.compilerArgs += ['-Xlint:deprecation']
+}

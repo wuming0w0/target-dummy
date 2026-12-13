@@ -1,0 +1,335 @@
+package com.targetdummy;
+
+import com.mojang.datafixers.util.Pair;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 训练假人（1.20.1 / 1.21.1 共用）：血量默认 20，被打死后原地复活，脱战一段时间自动回血。
+ * 血量上限、回血速度、复活时间可用 /targetdummy 命令或在面板里调整；
+ * 手持装备右键穿戴，潜行 + 空手右键逐件脱下。
+ */
+public class TargetDummyEntity extends Mob {
+    /** 默认复活等待：60 tick = 3 秒 */
+    public static final int DEFAULT_RESPAWN_TICKS = 60;
+    /** 距上次受击超过多少 tick 开始回血，100 tick = 5 秒 */
+    public static final int REGEN_DELAY_TICKS = 100;
+    /** 默认每秒回血量 */
+    public static final float DEFAULT_REGEN_PER_SECOND = 1.0f;
+
+    /** 潜行空手右键时的脱装备顺序 */
+    private static final EquipmentSlot[] UNEQUIP_ORDER = {
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
+            EquipmentSlot.FEET, EquipmentSlot.OFFHAND, EquipmentSlot.MAINHAND
+    };
+
+    /** 配置面板里可操作的槽位，下标与面板布局（两列各三行）一一对应 */
+    public static final EquipmentSlot[] PANEL_SLOTS = {
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
+            EquipmentSlot.FEET, EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND
+    };
+
+    private int respawnTicks = DEFAULT_RESPAWN_TICKS;
+    private float regenPerSecond = DEFAULT_REGEN_PER_SECOND;
+    private int lastHurtTick = -REGEN_DELAY_TICKS;
+
+    public TargetDummyEntity(EntityType<? extends TargetDummyEntity> type, Level level) {
+        super(type, level);
+        this.setNoAi(true);            // 没有 AI：不移动、不找目标、不反击
+        this.setPersistenceRequired(); // 不会因为离玩家太远而被刷掉
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            this.setDropChance(slot, 0.0f); // 装备死亡不掉落
+        }
+    }
+
+    public static AttributeSupplier.Builder createAttributes() {
+        return Mob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH, 20.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.0)
+                .add(Attributes.KNOCKBACK_RESISTANCE, 1.0); // 抗击退，方便站桩输出
+    }
+
+    public int getRespawnTicks() {
+        return this.respawnTicks;
+    }
+
+    public void setRespawnTicks(int ticks) {
+        this.respawnTicks = Math.max(1, ticks);
+    }
+
+    public float getRegenPerSecond() {
+        return this.regenPerSecond;
+    }
+
+    public void setRegenPerSecond(float value) {
+        this.regenPerSecond = Math.max(0.0f, value);
+    }
+
+    /** 调整血量上限并直接回满，方便重新开始一轮测试 */
+    public void setMaxHealth(float value) {
+        AttributeInstance attribute = this.getAttribute(Attributes.MAX_HEALTH);
+        if (attribute != null) {
+            attribute.setBaseValue(value);
+        }
+        this.setHealth(value);
+    }
+
+    @Override
+    public HumanoidArm getMainArm() {
+        return HumanoidArm.RIGHT;
+    }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        boolean hurt = super.hurt(source, amount);
+        if (hurt) {
+            this.lastHurtTick = this.tickCount;
+        }
+        return hurt;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (this.level().isClientSide()) {
+            // 服务端复活后只同步血量，不会同步 deathTime。
+            // 客户端如果已经活了却还卡在倒地姿态，直接把死亡计时归零。
+            if (!this.isDeadOrDying() && this.deathTime > 0) {
+                this.deathTime = 0;
+            }
+            return;
+        }
+        if (this.isAlive()
+                && this.regenPerSecond > 0.0f
+                && this.tickCount - this.lastHurtTick > REGEN_DELAY_TICKS
+                && this.getHealth() < this.getMaxHealth()) {
+            this.heal(this.regenPerSecond / 20.0f);
+        }
+    }
+
+    @Override
+    protected void tickDeath() {
+        // 故意不调用 super.tickDeath()：原版在 deathTime >= 20 时会把实体从世界移除，
+        // 我们要的是「倒地动画播完后原地满血站起来」，所以自己接管整个死亡计时。
+        this.deathTime++;
+        if (this.deathTime >= this.respawnTicks) {
+            this.deathTime = 0;
+            this.dead = false;
+            this.setHealth(this.getMaxHealth());
+            this.setDeltaMovement(0.0, 0.0, 0.0);
+            this.lastHurtTick = this.tickCount;
+        }
+    }
+
+    @Override
+    public boolean isPushable() {
+        return false;
+    }
+
+    @Override
+    protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+        ItemStack held = player.getItemInHand(hand);
+
+        // 潜行 + 木棍右键 = 删除这个假人（身上的装备先还给你，背包满了掉脚边）
+        if (held.is(Items.STICK) && player.isSecondaryUseActive()) {
+            if (!this.level().isClientSide()) {
+                this.removeDummy(player);
+            }
+            return InteractionResult.SUCCESS;
+        }
+
+        // 木棍 = 配置工具：服务端把当前数值推给客户端，客户端收到后打开面板
+        if (held.is(Items.STICK)) {
+            if (!this.level().isClientSide() && player instanceof ServerPlayer serverPlayer) {
+                Net.sendUpdateTo(serverPlayer, this.getId(),
+                        this.getMaxHealth(), this.regenPerSecond, this.respawnTicks);
+            }
+            return InteractionResult.SUCCESS;
+        }
+
+        // 潜行 + 空手：按顺序脱下一件装备还给玩家
+        if (player.isSecondaryUseActive()) {
+            if (held.isEmpty()) {
+                if (!this.level().isClientSide()) {
+                    this.unequipOne(player);
+                }
+                return InteractionResult.SUCCESS;
+            }
+            return InteractionResult.PASS;
+        }
+
+        // 手持物品右键：装备到合适的槽位
+        if (!held.isEmpty()) {
+            EquipmentSlot slot = Compat.slotForItem(this, held);
+            if (slot == null) {
+                return InteractionResult.PASS;
+            }
+            if (!this.level().isClientSide()) {
+                this.equipFromHand(player, slot, held);
+            }
+            return InteractionResult.SUCCESS;
+        }
+
+        return super.mobInteract(player, hand);
+    }
+
+    /** 把玩家手里的一个物品装到指定槽位 */
+    public void equipFromHand(Player player, EquipmentSlot slot, ItemStack held) {
+        if (held.isEmpty()) {
+            return;
+        }
+        this.putStack(player, slot, held.copyWithCount(1));
+        if (!player.getAbilities().instabuild) {
+            // 创造模式下手持物品不消耗，所以换下来的旧装备直接丢弃，
+            // 否则每次右键都会凭空多出一个物品。想拿回用潜行 + 空手右键脱下。
+            held.shrink(1);
+        }
+    }
+
+    /** 从玩家背包的指定格子取一个物品装到假人槽位（面板里点背包再点槽位） */
+    public void equipFromInventory(Player player, EquipmentSlot slot, int invIndex) {
+        Inventory inventory = player.getInventory();
+        if (invIndex < 0 || invIndex >= inventory.getContainerSize()) {
+            return;
+        }
+        ItemStack source = inventory.getItem(invIndex);
+        if (source.isEmpty() || !this.canEquipTo(source, slot)) {
+            return;
+        }
+        this.putStack(player, slot, source.copyWithCount(1));
+        if (!player.getAbilities().instabuild) {
+            inventory.removeItem(invIndex, 1);
+        }
+    }
+
+    /** 物品是否适合装进指定槽位（防止把头盔装进胸槽这种错位） */
+    public boolean canEquipTo(ItemStack stack, EquipmentSlot slot) {
+        return !stack.isEmpty() && Compat.slotForItem(this, stack) == slot;
+    }
+
+    /** shift 快捷穿戴：不问目标槽位，用物品自身的适配槽位自动装上 */
+    public void equipAutoSlot(Player player, int invIndex) {
+        Inventory inventory = player.getInventory();
+        if (invIndex < 0 || invIndex >= inventory.getContainerSize()) {
+            return;
+        }
+        ItemStack source = inventory.getItem(invIndex);
+        if (source.isEmpty()) {
+            return;
+        }
+        EquipmentSlot slot = Compat.slotForItem(this, source);
+        if (slot != null) {
+            this.equipFromInventory(player, slot, invIndex);
+        }
+    }
+
+    /** 装卸后立即把六个面板槽位的当前装备广播给跟踪玩家，不等下一 tick 的原版检测 */
+    public void syncEquipment() {
+        if (!(this.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        List<Pair<EquipmentSlot, ItemStack>> items = new ArrayList<>();
+        for (EquipmentSlot slot : PANEL_SLOTS) {
+            items.add(Pair.of(slot, this.getItemBySlot(slot).copy()));
+        }
+        serverLevel.getChunkSource().broadcast(this, new ClientboundSetEquipmentPacket(this.getId(), items));
+    }
+
+    /** 把指定槽位的装备卸下来还给玩家，背包满了就掉在脚边 */
+    public void unequipTo(Player player, EquipmentSlot slot) {
+        ItemStack stack = this.getItemBySlot(slot);
+        if (stack.isEmpty()) {
+            return;
+        }
+        this.setItemSlot(slot, ItemStack.EMPTY);
+        this.giveBack(player, stack);
+    }
+
+    /**
+     * 删除假人：六个槽位的装备先还给玩家（背包满了掉在脚边），然后把自己从世界移除。
+     * 只在服务端调用；面板按钮、潜行+木棍右键、/targetdummy remove 三条路最终都走到这里。
+     */
+    public void removeDummy(Player player) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        for (EquipmentSlot slot : PANEL_SLOTS) {
+            ItemStack stack = this.getItemBySlot(slot);
+            if (!stack.isEmpty()) {
+                this.setItemSlot(slot, ItemStack.EMPTY);
+                if (player != null) {
+                    this.giveBack(player, stack);
+                } else {
+                    this.spawnAtLocation(stack);
+                }
+            }
+        }
+        this.discard();
+    }
+
+    /** 装上装备并处理被换下来的那一件：生存模式还回背包，创造模式直接丢弃 */
+    private void putStack(Player player, EquipmentSlot slot, ItemStack stack) {
+        ItemStack previous = this.getItemBySlot(slot).copy();
+        this.setItemSlot(slot, stack);
+        if (!previous.isEmpty() && !player.getAbilities().instabuild) {
+            this.giveBack(player, previous);
+        }
+    }
+
+    private void giveBack(Player player, ItemStack stack) {
+        if (!player.addItem(stack)) {
+            this.spawnAtLocation(stack);
+        }
+    }
+
+    private void unequipOne(Player player) {
+        for (EquipmentSlot slot : UNEQUIP_ORDER) {
+            ItemStack stack = this.getItemBySlot(slot);
+            if (!stack.isEmpty()) {
+                this.unequipTo(player, slot);
+                return;
+            }
+        }
+    }
+
+    @Override
+    public void addAdditionalSaveData(CompoundTag tag) {
+        super.addAdditionalSaveData(tag);
+        tag.putInt("RespawnTicks", this.respawnTicks);
+        tag.putFloat("RegenPerSecond", this.regenPerSecond);
+    }
+
+    @Override
+    public void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag);
+        this.respawnTicks = tag.contains("RespawnTicks") ? tag.getInt("RespawnTicks") : DEFAULT_RESPAWN_TICKS;
+        this.regenPerSecond = tag.contains("RegenPerSecond") ? tag.getFloat("RegenPerSecond") : DEFAULT_REGEN_PER_SECOND;
+        // 存档时如果正躺在地上，读档后直接满血站起来，
+        // 避免「死亡后立刻下线，再上线假人一直倒地」的情况。
+        this.deathTime = 0;
+        if (this.getHealth() <= 0.0f) {
+            this.dead = false;
+            this.setHealth(this.getMaxHealth());
+        }
+    }
+}
