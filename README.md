@@ -74,6 +74,16 @@ Minecraft Java 版的训练假人模组：假人被打死后原地满血复活�
 > 26.x 起游戏不再需要 yarn 映射，本模组按官方名（`Level`、`Identifier` 等）编写。
 > 26.3 要求 Java 25，用 Java 17/21 启动会直接崩在 `UnsupportedClassVersionError`。
 
+## 下载
+
+到 [GitHub Releases](https://github.com/wuming0w0/target-dummy/releases) 下载最新版，按游戏版本选择对应 jar（不要混装）：
+
+| 文件 | Minecraft | 所需 Java |
+|---|---|---|
+| `target-dummy-<版本>+1.20.1.jar` | 1.20.1 | 17 |
+| `target-dummy-<版本>+1.21.1.jar` | 1.21.1 | 21 |
+| `target-dummy-<版本>+26.3.jar` | 26.3 | 25 |
+
 ## 安装
 
 1. 装好对应版本的 Fabric Loader 与 Fabric API。
