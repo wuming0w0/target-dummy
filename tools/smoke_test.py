@@ -578,6 +578,13 @@ def test_module(module: str, expected: dict, mod_version: str) -> None:
                         and "isClientSide()" in remove_body)
             check(guard_ok, "服务端拦截 remove(KILLED)，其余移除原因放行")
 
+        # 12) 客户端复活判定：按血量判断并清 dead/deathTime（26.3 的 dead 标记不会同步回客户端）
+        tick_body = java_method_body(entity_text, "public void tick()")
+        if check(tick_body is not None, "TargetDummyEntity 声明 tick()"):
+            revive_ok = ("getHealth() > 0.0f" in tick_body and "this.dead = false;" in tick_body
+                         and "this.deathTime = 0;" in tick_body)
+            check(revive_ok, "客户端按血量复活并清除 dead / deathTime，不会一直停在死亡状态")
+
 
 def main() -> int:
     global current_module

@@ -1,4 +1,4 @@
-# Target Dummy 功能清单（v2.15.0）
+# Target Dummy 功能清单（v2.15.1）
 
 > 适用于 Minecraft Java 版 **1.20.1 / 1.21.1 / 26.3**（Fabric）。
 > 本文件是功能总览；安装与构建见 [README.md](README.md)，逐版变更见 [CHANGELOG.md](CHANGELOG.md)。

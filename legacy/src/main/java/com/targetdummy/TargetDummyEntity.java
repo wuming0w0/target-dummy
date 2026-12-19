@@ -151,9 +151,10 @@ public class TargetDummyEntity extends DummyBase {
     public void tick() {
         super.tick();
         if (this.level().isClientSide()) {
-            // 服务端复活后只同步血量，不会同步 deathTime。
-            // 客户端如果已经活了却还卡在倒地姿态，直接把死亡计时归零。
-            if (!this.isDeadOrDying() && this.deathTime > 0) {
+            // 服务端复活后只同步血量，不会同步 deathTime / dead。
+            // 客户端如果血量已经回满却还卡在死亡标记上，直接清掉，否则会一直停在倒地状态。
+            if (this.getHealth() > 0.0f && (this.dead || this.deathTime > 0)) {
+                this.dead = false;
                 this.deathTime = 0;
             }
             return;
