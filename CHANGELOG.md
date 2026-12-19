@@ -1,5 +1,11 @@
 # 更新日志
 
+## 2.14.4 — 2026-12-19
+
+### 修复
+- **假人不可被指令击杀**：三版本覆写 `kill`（26.3 为 `kill(ServerLevel)`）为空操作，并在服务端拦截 `remove(KILLED)`；`/kill`、`/execute ... run kill` 以及模组直接调用 `kill` / `remove(KILLED)` 都无法移除假人，不会倒地、六格装备保持原样不掉落。删除仍走面板「删除假人」、潜行 + 木棍右键与 `/targetdummy remove`（`removeDummy` → `discard()`，不受拦截影响）。
+- 文档与测试：README / FEATURES 更新删除与抗指令击杀说明；冒烟测试新增源码级回归校验（`kill` 方法体不得调用 `removeDummy` / `super.kill`，必须存在 `remove(KILLED)` 拦截）。
+
 ## 2.14.3 — 2026-12-19
 
 ### 优化缺点 / 补齐短板

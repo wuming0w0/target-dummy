@@ -19,6 +19,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
@@ -299,16 +300,25 @@ public class TargetDummyEntity extends Mob {
     }
 
     /**
-     * /kill 等外部移除路径：不能原版直接移除把六格装备一起吞掉，
-     * 和 /targetdummy remove 一样先把装备掉在脚下再移除；面板 / 潜行木棍 / 命令删除都先清空槽位，不会重复掉落。
+     * 假人不可被指令击杀：26.3 的 /kill 走 Entity#kill(ServerLevel)（LivingEntity 默认转成致伤），
+     * 这里整个拦掉，既不移除也不进入死亡/复活流程，六格装备原样保留。
+     * 删除只能走面板、潜行+木棍右键或 /targetdummy remove（removeDummy）。
      */
     @Override
     public void kill(ServerLevel level) {
-        if (this.level().isClientSide()) {
-            super.kill(level);
+        // 故意不调用 super：/kill 以及模组直接调用 kill(level) 都不能杀死假人
+    }
+
+    /**
+     * 兜底拦截以 KILLED 原因的移除（/kill 或模组直接 remove(KILLED)）；
+     * 正常删除走 discard()（DISCARDED）、区块卸载走 UNLOADED_*，不受影响。
+     */
+    @Override
+    public void remove(Entity.RemovalReason reason) {
+        if (reason == Entity.RemovalReason.KILLED && !this.level().isClientSide()) {
             return;
         }
-        this.removeDummy(null);
+        super.remove(reason);
     }
 
     @Override

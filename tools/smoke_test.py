@@ -311,6 +311,25 @@ def source_texts(module: str) -> str:
     return "\n".join(chunks)
 
 
+def java_method_body(text: str, signature: str) -> str | None:
+    """按签名找到 Java 方法并用花括号配对截出方法体。"""
+    start = text.find(signature)
+    if start < 0:
+        return None
+    open_idx = text.find("{", start + len(signature))
+    if open_idx < 0:
+        return None
+    depth = 0
+    for i in range(open_idx, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx + 1:i]
+    return None
+
+
 def png_size(data: bytes) -> tuple[int, int] | None:
     if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
         return None
@@ -535,6 +554,26 @@ def test_module(module: str, expected: dict, mod_version: str) -> None:
         if icon_name and icon_name in name_set:
             size = png_size(jar.read(icon_name))
             check(size == (128, 128), f"图标是 128×128 的合法 PNG（实际 {size}）")
+
+        # 11) 抗指令击杀：kill 不得移除/致死假人，且服务端拦截 remove(KILLED)
+        entity_src = ("v26_3/src/main/java/com/targetdummy/TargetDummyEntity.java"
+                      if module == "v26_3"
+                      else "legacy/src/main/java/com/targetdummy/TargetDummyEntity.java")
+        entity_text = (ROOT / entity_src).read_text(encoding="utf-8")
+        kill_sig = ("public void kill(ServerLevel level)" if module == "v26_3"
+                    else "public void kill()")
+        kill_body = java_method_body(entity_text, kill_sig)
+        if check(kill_body is not None, f"TargetDummyEntity 声明 {kill_sig}"):
+            forbidden_calls = [c for c in ("removeDummy", "super.kill", ".hurt", ".discard", ".remove(")
+                               if c in kill_body]
+            check(not forbidden_calls,
+                  f"kill 为空操作，不致死/不移除/不归还装备"
+                  f"{'' if not forbidden_calls else '：' + str(forbidden_calls)}")
+        remove_body = java_method_body(entity_text, "public void remove(Entity.RemovalReason reason)")
+        if check(remove_body is not None, "TargetDummyEntity 覆写 remove(Entity.RemovalReason)"):
+            guard_ok = ("RemovalReason.KILLED" in remove_body and "super.remove(reason)" in remove_body
+                        and "isClientSide()" in remove_body)
+            check(guard_ok, "服务端拦截 remove(KILLED)，其余移除原因放行")
 
 
 def main() -> int:
