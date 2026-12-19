@@ -311,9 +311,13 @@ public class TargetDummyScreen extends Screen {
     }
 
     private void apply() {
-        float maxHealth = NumberInput.parseFloat(this.maxHealthBox.getValue(), this.initialMaxHealth);
-        float regen = NumberInput.parseFloat(this.regenBox.getValue(), this.initialRegen);
-        float respawnSeconds = NumberInput.parseFloat(this.respawnBox.getValue(), this.initialRespawnSeconds);
+        // 与命令 / 服务端网络层同一套范围：面板输入超范围时直接夹回来，避免显示值与实际生效值不一致
+        float maxHealth = NumberInput.clamp(
+                NumberInput.parseFloat(this.maxHealthBox.getValue(), this.initialMaxHealth), 1.0f, 1024.0f);
+        float regen = NumberInput.clamp(
+                NumberInput.parseFloat(this.regenBox.getValue(), this.initialRegen), 0.0f, 1024.0f);
+        float respawnSeconds = NumberInput.clamp(
+                NumberInput.parseFloat(this.respawnBox.getValue(), this.initialRespawnSeconds), 1.0f, 600.0f);
         ClientPlayNetworking.send(new UpdateDummyPayload(
                 this.entityId, maxHealth, regen, Math.round(respawnSeconds * 20.0f)));
         this.onClose();

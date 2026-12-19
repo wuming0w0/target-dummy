@@ -37,6 +37,13 @@ public final class CombatHud {
         }
     }
 
+    /** 服务端通知锁血假人受击（假人血量不变）：必须在客户端主线程调用 */
+    public static void onDummyDamage(int entityId, float amount, boolean crit, float baseDamage) {
+        if (tracker != null) {
+            tracker.onDummyDamage(entityId, amount, crit, baseDamage);
+        }
+    }
+
     public static void tick(Minecraft mc) {
         // 先把「待打开的战斗数字界面」处理掉：命令/收包只在上一帧登记，界面在这里才真正打开
         CombatUi.tick(mc);

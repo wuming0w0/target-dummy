@@ -19,6 +19,14 @@ public final class NumberInput {
         }
     }
 
+    /** 把数值夹到允许范围；NaN 回退到下限（面板与网络层统一用这一套范围） */
+    public static float clamp(float value, float min, float max) {
+        if (Float.isNaN(value)) {
+            return min;
+        }
+        return Math.max(min, Math.min(value, max));
+    }
+
     public static int parseInt(String text, int fallback) {
         if (text == null) {
             return fallback;

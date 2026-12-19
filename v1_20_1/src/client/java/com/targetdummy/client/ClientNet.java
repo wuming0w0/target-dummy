@@ -1,5 +1,6 @@
 package com.targetdummy.client;
 
+import com.targetdummy.DummyDamagePacket;
 import com.targetdummy.EquipDummyPacket;
 import com.targetdummy.HitNotifyPacket;
 import com.targetdummy.OpenCombatPacket;
@@ -35,6 +36,10 @@ public final class ClientNet {
         // 服务端命中通知（弓、弩、三叉戟、近战等），记成自己的命中，并附带原始伤害
         ClientPlayNetworking.registerGlobalReceiver(HitNotifyPacket.TYPE, (packet, player, sender) ->
                 Minecraft.getInstance().execute(() -> CombatHud.onServerHit(packet.targetId(), packet.crit(), packet.baseDamage())));
+        // 锁血假人受击通知：假人血量不变，直接按服务端发来的实际伤害飘数字并计入 DPS
+        ClientPlayNetworking.registerGlobalReceiver(DummyDamagePacket.TYPE, (packet, player, sender) ->
+                Minecraft.getInstance().execute(() -> CombatHud.onDummyDamage(
+                        packet.entityId(), packet.amount(), packet.crit(), packet.baseDamage())));
     }
 
     public static void sendUpdate(int entityId, float maxHealth, float regenPerSecond, int respawnTicks) {

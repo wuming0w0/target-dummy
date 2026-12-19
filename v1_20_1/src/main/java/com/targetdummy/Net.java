@@ -68,6 +68,11 @@ public final class Net {
         ServerPlayNetworking.send(player, new HitNotifyPacket(targetId, crit, baseDamage));
     }
 
+    /** 服务端 → 客户端：锁血假人受击通知，携带实际伤害直接驱动数字与 DPS */
+    public static void sendDummyDamage(ServerPlayer player, int entityId, float amount, boolean crit, float baseDamage) {
+        ServerPlayNetworking.send(player, new DummyDamagePacket(entityId, amount, crit, baseDamage));
+    }
+
     /** 服务端 → 客户端：让客户端打开战斗数字设置界面（/combat 的服务端兜底路径） */
     public static void openCombat(ServerPlayer player) {
         ServerPlayNetworking.send(player, new OpenCombatPacket());
@@ -99,6 +104,9 @@ public final class Net {
     }
 
     private static void handleUpdate(UpdateDummyPacket packet, ServerPlayer player) {
+        if (!DummyNet.canManage(player)) {
+            return;
+        }
         TargetDummyEntity dummy = DummyNet.findDummy(player.level(), player, packet.entityId());
         if (dummy == null) {
             return;
@@ -114,6 +122,9 @@ public final class Net {
 
     /** 删除假人：装备先还给玩家，再把实体移除 */
     private static void handleRemove(RemoveDummyPacket packet, ServerPlayer player) {
+        if (!DummyNet.canManage(player)) {
+            return;
+        }
         TargetDummyEntity dummy = DummyNet.findDummy(player.level(), player, packet.entityId());
         if (dummy == null) {
             return;

@@ -28,6 +28,7 @@ public final class Net {
         PayloadTypeRegistry.playC2S().register(SetHealthLockPayload.TYPE, SetHealthLockPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(OpenCombatPayload.TYPE, OpenCombatPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(HitNotifyPayload.TYPE, HitNotifyPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(DummyDamagePayload.TYPE, DummyDamagePayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(EquipDummyPayload.TYPE,
                 (payload, context) -> handleEquip(payload, context.player()));
@@ -52,6 +53,11 @@ public final class Net {
     /** 服务端 → 客户端：命中通知，让客户端把这次掉血记成玩家自己的命中，并附带原始伤害 */
     public static void sendHitNotify(ServerPlayer player, int targetId, boolean crit, float baseDamage) {
         ServerPlayNetworking.send(player, new HitNotifyPayload(targetId, crit, baseDamage));
+    }
+
+    /** 服务端 → 客户端：锁血假人受击通知，携带实际伤害直接驱动数字与 DPS */
+    public static void sendDummyDamage(ServerPlayer player, int entityId, float amount, boolean crit, float baseDamage) {
+        ServerPlayNetworking.send(player, new DummyDamagePayload(entityId, amount, crit, baseDamage));
     }
 
     /** 服务端 → 客户端：让客户端打开战斗数字设置界面（/combat 的服务端兜底路径） */
@@ -85,6 +91,9 @@ public final class Net {
     }
 
     private static void handleUpdate(UpdateDummyPayload payload, ServerPlayer player) {
+        if (!DummyNet.canManage(player)) {
+            return;
+        }
         TargetDummyEntity dummy = DummyNet.findDummy(player.level(), player, payload.entityId());
         if (dummy == null) {
             return;
@@ -100,6 +109,9 @@ public final class Net {
 
     /** 删除假人：装备先还给玩家，再把实体移除 */
     private static void handleRemove(RemoveDummyPayload payload, ServerPlayer player) {
+        if (!DummyNet.canManage(player)) {
+            return;
+        }
         TargetDummyEntity dummy = DummyNet.findDummy(player.level(), player, payload.entityId());
         if (dummy == null) {
             return;

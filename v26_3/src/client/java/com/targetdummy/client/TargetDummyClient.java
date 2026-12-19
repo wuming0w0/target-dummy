@@ -1,11 +1,13 @@
 package com.targetdummy.client;
 
+import com.targetdummy.DummyDamagePayload;
 import com.targetdummy.HitNotifyPayload;
 import com.targetdummy.TargetDummyMod;
 import com.targetdummy.UpdateDummyPayload;
 import com.targetdummy.client.combat.CombatConfig;
 import com.targetdummy.client.combat.CombatConfigScreen;
 import com.targetdummy.client.combat.CombatTracker;
+import com.targetdummy.client.combat.CombatUi;
 import com.targetdummy.client.combat.CrosshairNumbers;
 import com.targetdummy.client.combat.DpsTracker;
 import com.targetdummy.client.combat.DummyHealthHud;
@@ -43,7 +45,12 @@ public class TargetDummyClient implements ClientModInitializer {
         // 服务端命中通知：记成自己的命中，伤害数字和 DPS 才会算上弓、弩、长矛等，并附带原始伤害用于明细
         ClientPlayNetworking.registerGlobalReceiver(HitNotifyPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> tracker.onServerHit(payload.targetId(), payload.crit(), payload.baseDamage())));
+        // 锁血假人受击通知：假人血量不变，直接按服务端发来的实际伤害飘数字并计入 DPS
+        ClientPlayNetworking.registerGlobalReceiver(DummyDamagePayload.TYPE, (payload, context) ->
+                context.client().execute(() -> tracker.onDummyDamage(
+                        payload.entityId(), payload.amount(), payload.crit(), payload.baseDamage())));
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            CombatUi.tick(mc);
             tracker.tick(mc);
             crosshair.tick();
             dps.tick(mc);
@@ -57,10 +64,10 @@ public class TargetDummyClient implements ClientModInitializer {
                 });
 
         // /combat 打开游戏内配置界面
+        // 只登记请求，由下一 tick 的 CombatUi.tick 真正打开：在命令里当场 setScreen 会被聊天栏的 setScreen(null) 立刻关掉
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
                 dispatcher.register(ClientCommands.literal("combat").executes(ctx -> {
-                    Minecraft.getInstance().execute(() ->
-                            Minecraft.getInstance().setScreenAndShow(new CombatConfigScreen(config)));
+                    CombatUi.requestOpen();
                     return 1;
                 })));
     }

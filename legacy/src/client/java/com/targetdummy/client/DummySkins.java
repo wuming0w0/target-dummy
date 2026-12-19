@@ -11,7 +11,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -44,7 +45,8 @@ public final class DummySkins {
     private static final long LOAD_TIMEOUT_SECONDS = 20L;
     private static final int MAX_CACHE_ENTRIES = 64;
 
-    private static final Map<String, Entry> CACHE = new HashMap<>();
+    /** 访问顺序的 LRU 缓存：超过上限只淘汰最久没用的一条，不再整体清空把刚下好的皮肤也一起丢掉 */
+    private static final Map<String, Entry> CACHE = new LinkedHashMap<>(16, 0.75f, true);
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NORMAL)
@@ -76,7 +78,11 @@ public final class DummySkins {
             entry = CACHE.get(key);
             if (entry == null) {
                 if (CACHE.size() >= MAX_CACHE_ENTRIES) {
-                    CACHE.clear();
+                    Iterator<Map.Entry<String, Entry>> oldest = CACHE.entrySet().iterator();
+                    if (oldest.hasNext()) {
+                        oldest.next();
+                        oldest.remove();
+                    }
                 }
                 entry = new Entry();
                 CACHE.put(key, entry);

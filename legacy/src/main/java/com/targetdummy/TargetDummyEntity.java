@@ -57,6 +57,8 @@ public class TargetDummyEntity extends DummyBase {
     private int respawnTicks = DEFAULT_RESPAWN_TICKS;
     private float regenPerSecond = DEFAULT_REGEN_PER_SECOND;
     private int lastHurtTick = -REGEN_DELAY_TICKS;
+    /** 本次 hurting 的护甲/附魔减免前原始伤害，只给锁血模式生成伤害明细用，无需存档与同步 */
+    private float lastRawHurt;
 
     public TargetDummyEntity(EntityType<? extends TargetDummyEntity> type, Level level) {
         super(type, level);
@@ -114,18 +116,35 @@ public class TargetDummyEntity extends DummyBase {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        if (this.isHealthLocked()) {
-            // 至少留 0.01 血，单发超高伤害也不会进入死亡流程
-            amount = Math.min(amount, Math.max(0.0f, this.getHealth() - 0.01f));
-            if (amount <= 0.0f) {
-                return false;
-            }
-        }
+        this.lastRawHurt = amount;
         boolean hurt = super.hurt(source, amount);
         if (hurt) {
             this.lastHurtTick = this.tickCount;
         }
         return hurt;
+    }
+
+    /**
+     * 无限血量：护甲/附魔/抗性照常参与计算、伤害吸收盾照常消耗，但血量保持不动、不会进入死亡流程。
+     * 这样血量不会掉到 0.01 后出现「后续打不动」的问题，每次受击都能稳定触发数字与 DPS；
+     * 客户端数字与 DPS 由服务端的锁血受击通知直接驱动（血量没变，不能靠客户端血量差）。
+     */
+    @Override
+    protected void actuallyHurt(DamageSource source, float amount) {
+        if (this.isHealthLocked() && !this.level().isClientSide()) {
+            float damage = this.getDamageAfterMagicAbsorb(source, this.getDamageAfterArmorAbsorb(source, amount));
+            if (damage <= 0.0f) {
+                return;
+            }
+            float absorbed = Math.min(this.getAbsorptionAmount(), damage);
+            if (absorbed > 0.0f) {
+                this.setAbsorptionAmount(this.getAbsorptionAmount() - absorbed);
+            }
+            this.lastHurtTick = this.tickCount;
+            CombatEvents.notifyLockedHit(this, source, damage, this.lastRawHurt);
+            return;
+        }
+        super.actuallyHurt(source, amount);
     }
 
     @Override
@@ -158,6 +177,12 @@ public class TargetDummyEntity extends DummyBase {
     protected void tickDeath() {
         // 故意不调用 super.tickDeath()：原版在 deathTime >= 20 时会把实体从世界移除，
         // 我们要的是「倒地动画播完后原地满血站起来」，所以自己接管整个死亡计时。
+        // 客户端只推进倒地动画：复活时机由服务端决定（respawnTicks 不参与同步），
+        // 客户端等血量同步回来后在 tick() 里清 deathTime，否则调大复活时间时客户端会在 3 秒提前站起来。
+        if (this.level().isClientSide()) {
+            this.deathTime++;
+            return;
+        }
         this.deathTime++;
         if (this.deathTime >= this.respawnTicks) {
             this.deathTime = 0;

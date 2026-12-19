@@ -65,7 +65,6 @@ public final class DummyEffectsScreen extends Screen {
     private boolean showAll;
     private int page;
     private int clearingTicks;
-    private List<EffectEntry> allEntries;
     private int titleWidth;
     private final List<Hint> hints = new ArrayList<>();
     private final List<RowLabel> rowLabels = new ArrayList<>();
@@ -194,17 +193,15 @@ public final class DummyEffectsScreen extends Screen {
     }
 
     private List<EffectEntry> entries() {
-        if (this.allEntries == null) {
-            List<EffectEntry> list = new ArrayList<>();
-            for (Map.Entry<ResourceKey<MobEffect>, MobEffect> entry : BuiltInRegistries.MOB_EFFECT.entrySet()) {
-                String id = entry.getKey().location().toString();
-                list.add(new EffectEntry(id, entry.getValue().getDisplayName().getString()));
-            }
-            list.sort(Comparator.comparing(EffectEntry::label, String.CASE_INSENSITIVE_ORDER)
-                    .thenComparing(EffectEntry::id));
-            this.allEntries = list;
+        // 每次都从当前注册表重建：全部效果页按需生成，打开期间注册表变化或数据包重载后也能立刻看到新效果
+        List<EffectEntry> list = new ArrayList<>();
+        for (Map.Entry<ResourceKey<MobEffect>, MobEffect> entry : BuiltInRegistries.MOB_EFFECT.entrySet()) {
+            String id = entry.getKey().location().toString();
+            list.add(new EffectEntry(id, entry.getValue().getDisplayName().getString()));
         }
-        return this.allEntries;
+        list.sort(Comparator.comparing(EffectEntry::label, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(EffectEntry::id));
+        return list;
     }
 
     private String trim(Font font, String text, int maxWidth) {

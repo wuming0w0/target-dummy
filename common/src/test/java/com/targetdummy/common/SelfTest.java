@@ -213,6 +213,10 @@ public final class SelfTest {
         near("Infinity 回退默认值", NumberInput.parseFloat("Infinity", 3.0f), 3.0f);
         near("负 Infinity 回退默认值", NumberInput.parseFloat("-Infinity", 3.0f), 3.0f);
         near("科学计数法仍可用", NumberInput.parseFloat("1.5e2", 3.0f), 150.0f);
+        near("clamp 普通值不变", NumberInput.clamp(50.0f, 1.0f, 1024.0f), 50.0f);
+        near("clamp 低于下限取下限", NumberInput.clamp(-5.0f, 1.0f, 1024.0f), 1.0f);
+        near("clamp 高于上限取上限", NumberInput.clamp(9999.0f, 1.0f, 1024.0f), 1024.0f);
+        near("clamp NaN 取下限", NumberInput.clamp(Float.NaN, 1.0f, 1024.0f), 1.0f);
         check("整数带空格", NumberInput.parseInt(" 42 ", 0) == 42);
         check("小数按整数解析失败回退", NumberInput.parseInt("3.5", 9) == 9);
         check("null 整数回退", NumberInput.parseInt(null, 9) == 9);

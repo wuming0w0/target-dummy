@@ -1,5 +1,6 @@
 package com.targetdummy;
 
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -37,8 +38,23 @@ final class DummyNet {
         return dummy;
     }
 
+    /**
+     * 改数值 / 删假人这类管理操作要求 OP 权限等级 2（与 /targetdummy 命令一致），
+     * 防止靠近假人的普通玩家借面板网络包越权改别人的假人。装备操作不走这个校验。
+     */
+    static boolean canManage(ServerPlayer player) {
+        if (player.hasPermissions(2)) {
+            return true;
+        }
+        player.sendSystemMessage(Component.literal("你没有权限修改训练假人"));
+        return false;
+    }
+
     /** 面板提交皮肤：entityId 对应假人 + 正版玩家名（空串 = 取消皮肤） */
     static void handleSetSkin(ServerPlayer player, int entityId, String name) {
+        if (!canManage(player)) {
+            return;
+        }
         TargetDummyEntity dummy = findDummy(player.level(), player, entityId);
         if (dummy == null) {
             return;
@@ -48,6 +64,9 @@ final class DummyNet {
 
     /** 面板切换药水效果：entityId 对应假人 + 效果 id + 等级（0 = 关闭） */
     static void handleSetEffect(ServerPlayer player, int entityId, String effectId, int level) {
+        if (!canManage(player)) {
+            return;
+        }
         TargetDummyEntity dummy = findDummy(player.level(), player, entityId);
         if (dummy == null) {
             return;
@@ -57,6 +76,9 @@ final class DummyNet {
 
     /** 面板切换无限血量：entityId 对应假人 + 开关 */
     static void handleSetHealthLock(ServerPlayer player, int entityId, boolean locked) {
+        if (!canManage(player)) {
+            return;
+        }
         TargetDummyEntity dummy = findDummy(player.level(), player, entityId);
         if (dummy == null) {
             return;

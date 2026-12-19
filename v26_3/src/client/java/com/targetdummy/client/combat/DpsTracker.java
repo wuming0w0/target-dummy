@@ -96,8 +96,8 @@ public final class DpsTracker {
         pose.translate(cx, cy + 26);
         pose.scale(1.3f * this.config.scale, 1.3f * this.config.scale);
         graphics.text(font, this.line1, Math.round(-this.line1Width / 2.0f), 0, COLOR_DPS, true);
+        // 第二行放在同一缩放坐标系里，缩放调大时不会和第一行重叠
+        graphics.text(font, this.line2, Math.round(-this.line2Width / 2.0f), 12, COLOR_SUB, true);
         pose.popMatrix();
-
-        graphics.text(font, this.line2, cx - this.line2Width / 2, cy + 42, COLOR_SUB, true);
     }
 }

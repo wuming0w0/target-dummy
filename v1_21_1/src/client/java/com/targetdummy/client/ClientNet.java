@@ -1,5 +1,6 @@
 package com.targetdummy.client;
 
+import com.targetdummy.DummyDamagePayload;
 import com.targetdummy.EquipDummyPayload;
 import com.targetdummy.HitNotifyPayload;
 import com.targetdummy.OpenCombatPayload;
@@ -30,6 +31,10 @@ public final class ClientNet {
         // 服务端命中通知（弓、弩、三叉戟、近战等），记成自己的命中，并附带原始伤害
         ClientPlayNetworking.registerGlobalReceiver(HitNotifyPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> CombatHud.onServerHit(payload.targetId(), payload.crit(), payload.baseDamage())));
+        // 锁血假人受击通知：假人血量不变，直接按服务端发来的实际伤害飘数字并计入 DPS
+        ClientPlayNetworking.registerGlobalReceiver(DummyDamagePayload.TYPE, (payload, context) ->
+                context.client().execute(() -> CombatHud.onDummyDamage(
+                        payload.entityId(), payload.amount(), payload.crit(), payload.baseDamage())));
     }
 
     public static void sendUpdate(int entityId, float maxHealth, float regenPerSecond, int respawnTicks) {

@@ -63,6 +63,17 @@ public abstract class DummyBase extends Mob {
         return this.entityData.get(DATA_SKIN_NAME);
     }
 
+    /** 假人是测试工具：死亡只播倒地动画并原地复活，不触发原版死亡掉落 */
+    @Override
+    protected void dropAllDeathLoot(net.minecraft.server.level.ServerLevel level,
+                                    net.minecraft.world.damagesource.DamageSource source) {
+    }
+
+    /** 同上：不给经验球（整合包或模组调高经验/掉落时也不会真正掉东西） */
+    @Override
+    protected void dropExperience(net.minecraft.world.entity.Entity entity) {
+    }
+
     public void setSkinName(String name) {
         this.entityData.set(DATA_SKIN_NAME, name == null ? "" : name);
     }

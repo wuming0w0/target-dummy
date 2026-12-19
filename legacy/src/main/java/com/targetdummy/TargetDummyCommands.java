@@ -40,6 +40,7 @@ public final class TargetDummyCommands {
     public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> {
             dispatcher.register(Commands.literal("targetdummy")
+                    .requires(source -> source.hasPermission(2))
                     .then(Commands.literal("maxhealth")
                             .then(Commands.argument("value", FloatArgumentType.floatArg(1.0f, 1024.0f))
                                     .executes(TargetDummyCommands::setMaxHealth)))
@@ -84,7 +85,7 @@ public final class TargetDummyCommands {
             source.sendFailure(Component.literal("这个命令只能由玩家在游戏里使用"));
             return null;
         }
-        HitResult hit = player.pick(6.0, 0.0f, false);
+        HitResult hit = player.pick(8.0, 0.0f, false);
         if (hit instanceof EntityHitResult entityHit
                 && entityHit.getEntity() instanceof TargetDummyEntity dummy) {
             return dummy;

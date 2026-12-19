@@ -30,14 +30,30 @@ public final class DummyCombatEvents {
     }
 
     private static void notifyAttacker(LivingEntity victim, DamageSource source, float baseDamage) {
-        ServerPlayer player = resolvePlayer(source.getEntity(), 0);
-        if (player == null) {
-            player = resolvePlayer(source.getDirectEntity(), 0);
-        }
+        ServerPlayer player = attackerOf(source);
         if (player != null && player != victim) {
             boolean crit = source.getDirectEntity() instanceof AbstractArrow arrow && arrow.isCritArrow();
             ServerPlayNetworking.send(player, new HitNotifyPayload(victim.getId(), crit, baseDamage));
         }
+    }
+
+    /** 锁血假人受击：血量不变，直接把本次实际伤害发给攻击玩家，用于飘数字与计入 DPS */
+    static void notifyLockedHit(LivingEntity victim, DamageSource source, float damage, float rawDamage) {
+        ServerPlayer player = attackerOf(source);
+        if (player != null && player != victim) {
+            boolean crit = source.getDirectEntity() instanceof AbstractArrow arrow && arrow.isCritArrow();
+            ServerPlayNetworking.send(player,
+                    new DummyDamagePayload(victim.getId(), damage, crit, rawDamage > damage ? rawDamage : 0.0f));
+        }
+    }
+
+    /** 沿伤害来源（含投射物 / 效果云 / 宠物的所有者链）找施害玩家，找不到返回 null */
+    private static ServerPlayer attackerOf(DamageSource source) {
+        ServerPlayer player = resolvePlayer(source.getEntity(), 0);
+        if (player == null) {
+            player = resolvePlayer(source.getDirectEntity(), 0);
+        }
+        return player;
     }
 
     /** 沿投射物 / 效果云 / 宠物的所有者链找施害玩家，兼容模组武器、法术与召唤物 */

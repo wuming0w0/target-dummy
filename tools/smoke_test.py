@@ -53,18 +53,21 @@ MIN_LOADER = {
 # 网络通道名 → 该版本承载它的类（简单类名）
 CHANNELS = {
     "v1_20_1": {
+        "dummy_damage": "DummyDamagePacket",
         "equip_dummy": "EquipDummyPacket", "hit_notify": "HitNotifyPacket",
         "open_combat": "OpenCombatPacket", "remove_dummy": "RemoveDummyPacket",
         "set_effect": "SetDummyEffectPacket", "set_health_lock": "SetHealthLockPacket",
         "set_skin": "SetSkinPacket", "update_dummy": "UpdateDummyPacket",
     },
     "v1_21_1": {
+        "dummy_damage": "DummyDamagePayload",
         "equip_dummy": "EquipDummyPayload", "hit_notify": "HitNotifyPayload",
         "open_combat": "OpenCombatPayload", "remove_dummy": "RemoveDummyPayload",
         "set_effect": "SetDummyEffectPayload", "set_health_lock": "SetHealthLockPayload",
         "set_skin": "SetSkinPayload", "update_dummy": "UpdateDummyPayload",
     },
     "v26_3": {
+        "dummy_damage": "DummyDamagePayload",
         "equip_dummy": "EquipDummyPayload", "hit_notify": "HitNotifyPayload",
         "remove_dummy": "RemoveDummyPayload", "set_effect": "SetDummyEffectPayload",
         "set_health_lock": "SetHealthLockPayload", "set_skin": "SetSkinPayload",
@@ -103,6 +106,7 @@ CORE_CLASSES = [
     "com/targetdummy/client/combat/DpsTracker.class",
     "com/targetdummy/client/combat/DummyHealthHud.class",
     "com/targetdummy/client/combat/CombatTracker.class",
+    "com/targetdummy/client/combat/CombatUi.class",
     "com/targetdummy/common/CombatSettings.class",
     "com/targetdummy/common/CrosshairModel.class",
     "com/targetdummy/common/DpsModel.class",
@@ -122,7 +126,6 @@ LEGACY_ONLY_CLASSES = [
     "com/targetdummy/client/SkinLookup.class",
     "com/targetdummy/client/Colors.class",
     "com/targetdummy/client/combat/CombatHud.class",
-    "com/targetdummy/client/combat/CombatUi.class",
     "com/targetdummy/Net.class",
 ]
 
