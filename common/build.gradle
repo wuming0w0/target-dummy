@@ -22,3 +22,8 @@ tasks.register('selfTest', JavaExec) {
 	classpath = sourceSets.test.runtimeClasspath
 	mainClass = 'com.targetdummy.common.SelfTest'
 }
+
+// gradle check / build 也顺带跑纯逻辑自测
+tasks.named('check') {
+	dependsOn 'selfTest'
+}

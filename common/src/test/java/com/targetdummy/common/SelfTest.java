@@ -103,6 +103,7 @@ public final class SelfTest {
         DpsModel.Snapshot restarted = idle.sample();
         check("超时后重新命中开始新会话", restarted.hits() == 1);
         near("新会话总伤重新累计", restarted.total(), 7.0f);
+        near("新会话峰值重新计算（7 伤害 / 0.5s）", restarted.peak(), 14.0f);
 
         // 世界退出清空
         DpsModel gone = new DpsModel();
@@ -182,6 +183,24 @@ public final class SelfTest {
         near("暴击 1.5 倍", CrosshairModel.size(0.5f, true, 2.0f), 3.0f);
         near("明细尺寸 0.75 倍", CrosshairModel.detailSize(0.5f, 2.0f), 1.5f);
         near("明细在主数字下方", CrosshairModel.detailY(100.0f, 2.0f), 120.0f);
+        near("进度起点 0", CrosshairModel.progress(first, 0.0f, 24), 0.0f);
+        near("淡出起点 0.6 仍不透明", CrosshairModel.alpha(0.6f), 1.0f);
+        near("上飘起点 0", CrosshairModel.rise(0.0f), 0.0f);
+
+        CrosshairModel rawLess = new CrosshairModel();
+        rawLess.spawn(1, 8.0f, false, 5.0f, false, 40, true);
+        check("原始伤害小于实际伤害时不生成明细", rawLess.entries().get(0).detailText == null);
+        rawLess.spawn(2, 8.0f, false, 0.0f, false, 40, true);
+        check("没有原始伤害时不生成明细", rawLess.entries().get(1).detailText == null);
+
+        CrosshairModel shortLife = new CrosshairModel();
+        shortLife.spawn(1, 1.0f, false, 0.0f, false, 40, true);
+        shortLife.tick(1);
+        check("寿命 1 tick 时下一 tick 即移除", shortLife.entries().isEmpty());
+
+        CrosshairModel defaultThreshold = new CrosshairModel();
+        defaultThreshold.spawn(1, 10.0f, false, 10.0f, false, 40, true);
+        eq("减免不足 0.05 时不写减免", defaultThreshold.entries().get(0).detailText, "原始 10");
     }
 
     private static void testNumberInput() {
@@ -198,6 +217,18 @@ public final class SelfTest {
 
     private static void testCombatSettings() throws IOException {
         section("CombatSettings 配置读写与夹取");
+        CombatSettings defaults = new CombatSettings();
+        check("默认 lifetimeTicks = 24", defaults.lifetimeTicks == 24);
+        check("默认开关全部开启",
+                defaults.onlyOwnHits && defaults.showDamage && defaults.showDamageDetail && defaults.mergeDamage
+                        && defaults.showDps && defaults.showDummyHealth);
+        check("默认 dpsResetTicks = 60", defaults.dpsResetTicks == 60);
+        check("默认 maxNumbers = 40", defaults.maxNumbers == 40);
+        near("默认 scale = 1.0", defaults.scale, 1.0f);
+        near("默认 trackRange = 48", defaults.trackRange, 48.0);
+        check("默认普通伤害颜色", defaults.colorNormal == 0xFFE3B0);
+        check("默认暴击颜色", defaults.colorCrit == 0xFF7A2A);
+
         CombatSettings cfg = new CombatSettings();
         cfg.lifetimeTicks = -5;
         cfg.dpsResetTicks = 99999;
@@ -218,6 +249,20 @@ public final class SelfTest {
         near("scale NaN 收到下界", nan.scale, 0.25f);
         near("trackRange NaN 收到下界", nan.trackRange, 4.0);
 
+        CombatSettings hi = new CombatSettings();
+        hi.lifetimeTicks = 999;
+        hi.dpsResetTicks = 0;
+        hi.maxNumbers = 9999;
+        hi.scale = 9.0f;
+        hi.trackRange = 0.0;
+        hi.sanitize();
+        check("lifetimeTicks 上限 200", hi.lifetimeTicks == 200);
+        check("dpsResetTicks 下限 1", hi.dpsResetTicks == 1);
+        check("maxNumbers 上限 200", hi.maxNumbers == 200);
+        near("scale 上限 4.0", hi.scale, 4.0f);
+        near("trackRange 下限 4.0", hi.trackRange, 4.0);
+        near("Infinity scale 收到上限", clampScale(Float.POSITIVE_INFINITY), 4.0f);
+
         Path dir = Files.createTempDirectory("targetdummy-selftest");
         try {
             Path file = dir.resolve("damage-numbers.json");
@@ -232,6 +277,21 @@ public final class SelfTest {
             check("读写往返 onlyOwnHits", !loaded.onlyOwnHits);
             near("读写往返 scale", loaded.scale, 1.5f);
             check("读写往返颜色", loaded.colorCrit == 0xFF112233);
+
+            Path nested = dir.resolve("a").resolve("b").resolve("nested.json");
+            saved.save(nested);
+            check("保存时自动创建上级目录", Files.exists(nested));
+            CombatSettings nestedLoaded = CombatSettings.load(nested);
+            check("嵌套路径读写往返", nestedLoaded.lifetimeTicks == 42 && nestedLoaded.maxNumbers == 40);
+
+            Path clampFile = dir.resolve("clamp.json");
+            CombatSettings dirty = new CombatSettings();
+            dirty.maxNumbers = 0;
+            dirty.scale = 99.0f;
+            dirty.save(clampFile);
+            CombatSettings clampedBack = CombatSettings.load(clampFile);
+            check("保存前先夹取再落盘（maxNumbers=1）", clampedBack.maxNumbers == 1);
+            near("保存前先夹取再落盘（scale=4.0）", clampedBack.scale, 4.0f);
 
             Path broken = dir.resolve("broken.json");
             Files.writeString(broken, "{ not valid json");
@@ -305,6 +365,13 @@ public final class SelfTest {
         check("中文非法", !SkinNames.isValid("玩家"));
         check("连字符非法", !SkinNames.isValid("a-b"));
         check("null 非法", !SkinNames.isValid(null));
+    }
+
+    private static float clampScale(float value) {
+        CombatSettings c = new CombatSettings();
+        c.scale = value;
+        c.sanitize();
+        return c.scale;
     }
 
     private static void section(String name) {

@@ -6,6 +6,8 @@ Minecraft Java 版的训练假人模组：假人被打死后原地满血复活�
 
 一套源码同时出三个版本的 jar：**1.20.1**、**1.21.1**、**26.3**。
 
+> 完整功能清单、版本支持矩阵、配置字段默认值与入口速查见 **[FEATURES.md](FEATURES.md)**。
+
 ## 功能
 
 ### 假人本体
@@ -123,17 +125,22 @@ gradle :v26_3:build :v1_21_1:build :v1_20_1:build --offline
 ### 自动测试
 
 ```bash
-# 1) 纯逻辑单元测试（不依赖 Minecraft / 不需要开游戏，离线可跑）
-gradle selfTest
+# 一条命令跑完：构建三版本 jar + 纯逻辑自测 + jar 冒烟测试
+gradle verifyAll
 
-# 2) jar 冒烟测试（校验产物结构、入口类、字节码版本、版本专属类隔离、功能字符串、语言文件、图标、依赖版本范围，
-#    并反向校验已移除功能不再出现、配置字段表、CHANGELOG/README 文档一致性）
-python tools/smoke_test.py
+# 分开跑：
+gradle selfTest       # 纯逻辑单元测试（不依赖 Minecraft / 不需要开游戏，离线可跑）
+gradle smokeTest      # 构建 jar 后运行冒烟测试（等价于 python tools/smoke_test.py）
+python tools/smoke_test.py   # 只跑冒烟测试（用已有 build/libs 产物）
 ```
 
-`gradle selfTest` 等价于 `gradle :common:selfTest`，会运行 `common/src/test/java/com/targetdummy/common/SelfTest.java`，
-覆盖 DPS 3 秒滑动窗口与停手超时、准心数字模型（合并/明细/上限/生命周期/动画曲线）、配置夹取/坏文件备份/读写往返/旧配置兼容、
-数字与血条格式化、输入解析、药水效果同步串、皮肤名校验；结果按分组输出通过/失败统计与失败项清单。
+- `gradle selfTest` 等价于 `gradle :common:selfTest`，会运行 `common/src/test/java/com/targetdummy/common/SelfTest.java`，
+  覆盖 DPS 3 秒滑动窗口与停手超时、准心数字模型（合并/明细/上限/生命周期/动画曲线）、配置夹取/默认值/坏文件备份/读写往返/旧配置兼容、
+  数字与血条格式化、输入解析、药水效果同步串、皮肤名校验；结果按分组输出通过/失败统计与失败项清单。
+- `tools/smoke_test.py` 校验三个 jar：期望类从源码目录自动推导（源码里的类必须全部入包、jar 里不能有来源不明的类）、
+  版本专属类隔离、payload 接口随版本区分（`FabricPacket` / `CustomPacketPayload`）、网络通道名在收发两端都出现、全部类字节码版本、
+  `fabric.mod.json` 合法与依赖范围、语言键完整、生成蛋模型、图标 PNG 尺寸、已移除功能反向校验，
+  以及 CHANGELOG / README / FEATURES / `gradle.properties` 的版本与字段一致性。
 
 ## 工程结构
 
@@ -150,6 +157,7 @@ v1_21_1/         1.21.1 专属：CustomPacketPayload 网络层、blitSprite 面�
 v26_3/           26.3 专属：官方名 API、GuiGraphicsExtractor / DeltaTracker 渲染、新输入系统、
                     DummyPlayerModel（玩家皮肤模型）、DummyCombatEvents（伤害归属）
 tools/           smoke_test.py（jar 冒烟测试）、icon.png.b64（图标源，构建时还原成 png）
+FEATURES.md      功能清单（支持矩阵 / 配置字段 / 命令 / 入口速查 / 模块对照 / 测试）
 ```
 
 两个旧版本共用一份源码，版本差异被压在每版几十行的适配文件里（`Net`、`ClientNet`、`Panel`、`Compat`、`DummyBase`）；

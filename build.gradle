@@ -37,3 +37,20 @@ tasks.register('selfTest') {
 	description = 'Run the shared pure-Java core self tests.'
 	dependsOn ':common:selfTest'
 }
+
+// 构建三个版本的 jar 后运行 tools/smoke_test.py（静态校验 jar 结构 / 网络层 / 文档一致性等）。
+// 机器上 python 不在 PATH 时可用 -Ppython=<python 绝对路径> 指定。
+tasks.register('smokeTest', Exec) {
+	group = 'verification'
+	description = 'Build all version jars and run tools/smoke_test.py.'
+	dependsOn ':v1_20_1:build', ':v1_21_1:build', ':v26_3:build'
+	workingDir rootProject.projectDir
+	commandLine providers.gradleProperty('python').orElse('python').get(), 'tools/smoke_test.py'
+}
+
+// 一条命令跑完：构建三版本 jar + 纯逻辑自测 + jar 冒烟测试
+tasks.register('verifyAll') {
+	group = 'verification'
+	description = 'Build every version jar, run SelfTest and the jar smoke test.'
+	dependsOn 'selfTest', 'smokeTest'
+}
