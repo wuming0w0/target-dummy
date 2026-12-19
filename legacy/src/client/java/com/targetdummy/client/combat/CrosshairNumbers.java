@@ -2,83 +2,62 @@ package com.targetdummy.client.combat;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.targetdummy.client.Colors;
+import com.targetdummy.common.CrosshairModel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.concurrent.ThreadLocalRandom;
-
 /**
  * 准心周围的伤害数字（HUD）。普通伤害浅金色，暴击橙红且更大。
- * 弹出缩放 + 上飘 + 淡出，带随机横向偏移避免重叠。
+ * 数据与动画参数在共享的 {@link CrosshairModel} 里，本类只负责量宽与绘制。
  */
 public final class CrosshairNumbers {
     private final CombatConfig config;
-    private final List<Num> active = new ArrayList<>();
+    private final CrosshairModel model = new CrosshairModel();
 
     public CrosshairNumbers(CombatConfig config) {
         this.config = config;
     }
 
-    public void spawn(int entityId, float amount, boolean crit) {
-        // 合并开关打开时，同一目标存活的数字直接累加，不再新弹一个
-        if (this.config.mergeDamage) {
-            for (Num n : this.active) {
-                if (n.entityId == entityId) {
-                    n.amount += amount;
-                    n.crit |= crit;
-                    n.age = 0;
-                    this.retext(n);
-                    return;
-                }
-            }
-        }
-        if (active.size() >= config.maxNumbers) {
-            active.remove(0);
-        }
-        Num n = new Num();
-        n.entityId = entityId;
-        n.amount = amount;
-        n.crit = crit;
-        n.age = 0;
-        ThreadLocalRandom rng = ThreadLocalRandom.current();
-        n.offsetX = (float) rng.nextDouble(-28, 28);
-        n.offsetY = (float) rng.nextDouble(-4, 12);
-        this.retext(n);
-        active.add(n);
+    public void spawn(int entityId, float amount, boolean crit, float baseDamage) {
+        model.spawn(entityId, amount, crit, baseDamage,
+                config.mergeDamage, config.maxNumbers, config.showDamageDetail);
+        this.measure();
     }
 
-    private void retext(Num n) {
-        n.text = Component.literal(trim(n.amount));
-        // 在 tick 阶段量好宽度，渲染阶段只做绘制
-        n.textWidth = Minecraft.getInstance().font.width(n.text);
+    /** 在 tick 阶段量好新文本的宽度，渲染阶段只做绘制 */
+    private void measure() {
+        Font font = Minecraft.getInstance().font;
+        for (CrosshairModel.Entry n : model.entries()) {
+            if (!n.dirty) {
+                continue;
+            }
+            n.textWidth = font.width(Component.literal(n.amountText));
+            n.detailWidth = n.detailText == null ? 0.0f : font.width(Component.literal(n.detailText));
+            n.dirty = false;
+        }
     }
 
     public void tick() {
-        active.removeIf(n -> ++n.age >= config.lifetimeTicks);
+        model.tick(config.lifetimeTicks);
+        this.measure();
     }
 
     public void render(GuiGraphics graphics, float partial) {
-        if (active.isEmpty()) {
+        if (model.entries().isEmpty()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         Font font = mc.font;
         int cx = mc.getWindow().getGuiScaledWidth() / 2;
         int cy = mc.getWindow().getGuiScaledHeight() / 2;
-        float life = Math.max(1, config.lifetimeTicks);
 
-        for (Num n : active) {
-            float progress = Math.min(1.0f, (n.age + partial) / life);
-            float pop = progress < 0.15f ? 0.5f + 0.6f * (progress / 0.15f)
-                    : progress < 0.3f ? 1.1f - 0.1f * ((progress - 0.15f) / 0.15f) : 1.0f;
-            float rise = progress * 16.0f;
-            float alpha = progress < 0.6f ? 1.0f : 1.0f - (progress - 0.6f) / 0.4f;
-            float s = config.scale * (n.crit ? 1.5f : 1.0f) * pop;
+        for (CrosshairModel.Entry n : model.entries()) {
+            float progress = CrosshairModel.progress(n, partial, config.lifetimeTicks);
+            float rise = CrosshairModel.rise(progress);
+            float alpha = CrosshairModel.alpha(progress);
+            float s = CrosshairModel.size(progress, n.crit, config.scale);
             int color = Colors.argb(alpha, n.crit ? config.colorCrit : config.colorNormal);
 
             float x = cx + n.offsetX;
@@ -88,26 +67,18 @@ public final class CrosshairNumbers {
             pose.pushPose();
             pose.translate(x, y, 0.0f);
             pose.scale(s, s, 1.0f);
-            graphics.drawString(font, n.text, Math.round(-n.textWidth / 2.0f), 0, color, true);
+            graphics.drawString(font, Component.literal(n.amountText), Math.round(-n.textWidth / 2.0f), 0, color, true);
             pose.popPose();
-        }
-    }
 
-    private static String trim(float amount) {
-        if (amount == Math.floor(amount)) {
-            return String.valueOf((int) amount);
+            if (n.detailText != null && config.showDamageDetail) {
+                float ds = CrosshairModel.detailSize(progress, config.scale);
+                int dcolor = Colors.argb(alpha, 0xB0B0B0);
+                pose.pushPose();
+                pose.translate(x, CrosshairModel.detailY(y, s), 0.0f);
+                pose.scale(ds, ds, 1.0f);
+                graphics.drawString(font, Component.literal(n.detailText), Math.round(-n.detailWidth / 2.0f), 0, dcolor, true);
+                pose.popPose();
+            }
         }
-        return String.format(Locale.ROOT, "%.1f", amount);
-    }
-
-    private static final class Num {
-        int entityId;
-        float amount;
-        Component text;
-        float textWidth;
-        boolean crit;
-        int age;
-        float offsetX;
-        float offsetY;
     }
 }

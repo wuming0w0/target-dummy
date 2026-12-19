@@ -48,5 +48,6 @@ public class TargetDummyMod implements ModInitializer {
         ItemGroupEvents.modifyEntriesEvent(SPAWN_EGGS_TAB).register(entries -> entries.accept(TARGET_DUMMY_SPAWN_EGG));
         TargetDummyCommands.register();
         Net.initCommon();
+        CombatEvents.register();
     }
 }

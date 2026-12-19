@@ -8,7 +8,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,33 +15,40 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 每 tick 对比范围内生物的血量变化：掉血且近期被玩家攻击 → 准心伤害数字（带暴击变色）；
- * 回血 → 敌人头顶的绿色回血数字。暴击在攻击瞬间用原版 canCriticalAttack 的条件预判。
+ * 每 tick 对比范围内生物的血量变化：掉血且近期被玩家攻击 → 准心伤害数字（带暴击变色）。
+ * 暴击在攻击瞬间用原版 canCriticalAttack 的条件预判。
  */
 public final class CombatTracker {
     private static final long ATTACK_WINDOW_TICKS = 40;
 
     private final CombatConfig config;
     private final CrosshairNumbers crosshair;
-    private final HealNumbers heals;
     private final DpsTracker dps;
     private final Map<Integer, Float> lastHealth = new HashMap<>();
     private final Map<Integer, Attack> lastAttack = new HashMap<>();
     private final Set<Integer> seen = new HashSet<>();
     private long tickCounter = 0;
 
-    public CombatTracker(CombatConfig config, CrosshairNumbers crosshair, HealNumbers heals, DpsTracker dps) {
+    public CombatTracker(CombatConfig config, CrosshairNumbers crosshair, DpsTracker dps) {
         this.config = config;
         this.crosshair = crosshair;
-        this.heals = heals;
         this.dps = dps;
     }
 
     public InteractionResult onAttack(Player player, Level level, InteractionHand hand, Entity target, EntityHitResult hit) {
         if (target instanceof LivingEntity) {
-            lastAttack.put(target.getId(), new Attack(tickCounter, isCriticalHit(player, target)));
+            lastAttack.put(target.getId(), new Attack(tickCounter, isCriticalHit(player, target), 0.0f));
         }
         return InteractionResult.PASS;
+    }
+
+    /** 服务端通知：玩家命中了一个目标（弓、弩、三叉戟、长矛、近战等），记为一次自己的命中，附带原始伤害 */
+    public void onServerHit(int entityId, boolean crit, float baseDamage) {
+        Attack old = lastAttack.get(entityId);
+        boolean recent = old != null && tickCounter - old.tick() <= 20;
+        boolean keepCrit = recent && old.crit();
+        float keepRaw = recent ? old.baseDamage() : 0.0f;
+        lastAttack.put(entityId, new Attack(tickCounter, crit || keepCrit, baseDamage > 0.0f ? baseDamage : keepRaw));
     }
 
     // 复刻原版 Player.canCriticalAttack 的条件，在攻击瞬间客户端预判暴击
@@ -64,8 +70,8 @@ public final class CombatTracker {
             lastAttack.clear();
             return;
         }
-        // 三个显示全关时不必遍历实体
-        if (!config.showDamage && !config.showHealing && !config.showDps) {
+        // 伤害和 DPS 都关时不必遍历实体
+        if (!config.showDamage && !config.showDps) {
             lastHealth.clear();
             lastAttack.clear();
             return;
@@ -92,14 +98,12 @@ public final class CombatTracker {
             if (diff > 0.0f) {
                 boolean own = wasRecentlyAttacked(id);
                 if (config.showDamage && (!config.onlyOwnHits || own)) {
-                    crosshair.spawn(id, diff, wasCrit(id));
+                    crosshair.spawn(id, diff, wasCrit(id), own ? takeBaseDamage(id) : 0.0f);
                 }
                 // DPS 只统计玩家自己造成的伤害
                 if (own) {
                     this.dps.recordHit(diff);
                 }
-            } else if (diff < 0.0f && config.showHealing) {
-                heals.spawn(id, headPos(entity), -diff);
             }
         }
 
@@ -117,10 +121,16 @@ public final class CombatTracker {
         return a != null && a.crit() && tickCounter - a.tick() <= ATTACK_WINDOW_TICKS;
     }
 
-    private static Vec3 headPos(Entity entity) {
-        return new Vec3(entity.getX(), entity.getY() + entity.getBbHeight() + 0.3, entity.getZ());
+    // 原始伤害只给这次掉血用一次，避免下一次没有服务端通知的掉血误用旧值
+    private float takeBaseDamage(int id) {
+        Attack a = lastAttack.get(id);
+        if (a == null || a.baseDamage() <= 0.0f || tickCounter - a.tick() > ATTACK_WINDOW_TICKS) {
+            return 0.0f;
+        }
+        lastAttack.put(id, new Attack(a.tick(), a.crit(), 0.0f));
+        return a.baseDamage();
     }
 
-    private record Attack(long tick, boolean crit) {
+    private record Attack(long tick, boolean crit, float baseDamage) {
     }
 }

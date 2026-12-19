@@ -1,13 +1,23 @@
 package com.targetdummy;
 
+import com.targetdummy.common.DummyEffectsData;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import com.mojang.datafixers.util.Pair;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
@@ -24,7 +34,9 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 训练假人：血量默认和玩家一致（20），被打死后原地复活，一段时间没挨打就自动回血。
@@ -51,6 +63,22 @@ public class TargetDummyEntity extends Mob {
             EquipmentSlot.FEET, EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND
     };
 
+    /** 自定义皮肤对应的正版玩家名（空串 = 用默认僵尸外观） */
+    private static final EntityDataAccessor<String> DATA_SKIN_NAME =
+            SynchedEntityData.defineId(TargetDummyEntity.class, EntityDataSerializers.STRING);
+    /**
+     * 药水效果等级同步串（如 "minecraft:resistance=2,mymod:blessing=1"）。
+     * 原版只把药水数据包发给骑乘者和自己，附近玩家看不到别的实体的药水数据，
+     * 所以另用同步数据把假人身上所有生效中的效果（含模组和外部挂的）带给客户端。
+     */
+    private static final EntityDataAccessor<String> DATA_EFFECTS =
+            SynchedEntityData.defineId(TargetDummyEntity.class, EntityDataSerializers.STRING);
+    /** 无限血量开关：掉血后短暂保留再立刻回满，客户端也读它来屏蔽锁血回满的绿色回血数字 */
+    private static final EntityDataAccessor<Boolean> DATA_HEALTH_LOCKED =
+            SynchedEntityData.defineId(TargetDummyEntity.class, EntityDataSerializers.BOOLEAN);
+    /** 锁血时掉血保留的 tick 数，保证客户端收到一次掉血飘出伤害数字后再回满 */
+    private static final int HEALTH_LOCK_HOLD_TICKS = 2;
+
     private int respawnTicks = DEFAULT_RESPAWN_TICKS;
     private float regenPerSecond = DEFAULT_REGEN_PER_SECOND;
     private int lastHurtTick = -REGEN_DELAY_TICKS;
@@ -62,6 +90,106 @@ public class TargetDummyEntity extends Mob {
         for (EquipmentSlot slot : EquipmentSlot.values()) {
             this.setDropChance(slot, 0.0f); // 装备死亡不掉落
         }
+    }
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(DATA_SKIN_NAME, "");
+        builder.define(DATA_EFFECTS, "");
+        builder.define(DATA_HEALTH_LOCKED, false);
+    }
+
+    public boolean isHealthLocked() {
+        return this.entityData.get(DATA_HEALTH_LOCKED);
+    }
+
+    public void setHealthLocked(boolean locked) {
+        this.entityData.set(DATA_HEALTH_LOCKED, locked);
+        if (locked && !this.level().isClientSide()) {
+            this.deathTime = 0;
+            this.dead = false;
+            this.setHealth(this.getMaxHealth());
+        }
+    }
+
+    public String getSkinName() {
+        return this.entityData.get(DATA_SKIN_NAME);
+    }
+
+    public void setSkinName(String name) {
+        this.entityData.set(DATA_SKIN_NAME, name == null ? "" : name);
+    }
+
+    /** 面板里药水效果的下拉选项：效果 id → 当前等级（1 起，0 = 未生效）。读同步数据，客户端也能用 */
+    public int getDummyEffectLevel(String id) {
+        return DummyEffectsData.parseLevel(this.entityData.get(DATA_EFFECTS), id);
+    }
+
+    /** level = 0 表示关闭；任何已注册效果（原版或模组）都能设置，等级上限 IV */
+    public void setDummyEffect(String id, int level) {
+        if (DummyEffectsData.CLEAR_ALL.equals(id)) {
+            this.clearDummyEffects();
+            return;
+        }
+        Holder<MobEffect> effect = resolveEffect(id);
+        if (effect == null) {
+            return;
+        }
+        this.removeEffect(effect);
+        int clamped = DummyEffectsData.clampLevel(level);
+        if (clamped > 0) {
+            this.addEffect(new MobEffectInstance(effect, MobEffectInstance.INFINITE_DURATION,
+                    clamped - 1, false, true, true));
+        }
+        this.syncEffectData();
+    }
+
+    /** 一键清空假人身上所有状态效果（含模组与外部挂上的），并立即刷新同步串 */
+    public void clearDummyEffects() {
+        this.removeAllEffects();
+        this.syncEffectData();
+    }
+
+    /** 服务端每 tick 把身上所有生效中的效果刷进同步串，外部（含模组）挂的效果也会反映到面板上 */
+    private void syncEffectData() {
+        Map<String, Integer> levels = new HashMap<>();
+        for (MobEffectInstance instance : this.getActiveEffects()) {
+            MobEffect effect = instance.getEffect().value();
+            Identifier key = BuiltInRegistries.MOB_EFFECT.getKey(effect);
+            if (key != null) {
+                levels.put(key.toString(), instance.getAmplifier() + 1);
+            }
+        }
+        String data = DummyEffectsData.format(levels);
+        if (!data.equals(this.entityData.get(DATA_EFFECTS))) {
+            this.entityData.set(DATA_EFFECTS, data);
+        }
+    }
+
+    private static Holder<MobEffect> resolveEffect(String id) {
+        if (id == null || id.isEmpty()) {
+            return null;
+        }
+        Identifier key = Identifier.tryParse(DummyEffectsData.normalizeId(id));
+        if (key == null) {
+            return null;
+        }
+        MobEffect effect = BuiltInRegistries.MOB_EFFECT.getValue(key);
+        return effect == null ? null : BuiltInRegistries.MOB_EFFECT.wrapAsHolder(effect);
+    }
+
+    /** 假人是测试目标：任何原版或模组效果都放行（不受实体类型标签免疫影响） */
+    @Override
+    public boolean canBeAffected(MobEffectInstance effect) {
+        return true;
+    }
+
+    /** 原版怪物只在准星指着时才显示名牌，这里让有名字的假人始终显示头顶名字 */
+    @Override
+    public void setCustomName(Component name) {
+        super.setCustomName(name);
+        this.setCustomNameVisible(name != null);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -103,6 +231,13 @@ public class TargetDummyEntity extends Mob {
 
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+        if (this.isHealthLocked()) {
+            // 至少留 0.01 血，单发超高伤害也不会进入死亡流程
+            amount = Math.min(amount, Math.max(0.0f, this.getHealth() - 0.01f));
+            if (amount <= 0.0f) {
+                return false;
+            }
+        }
         boolean hurt = super.hurtServer(level, source, amount);
         if (hurt) {
             this.lastHurtTick = this.tickCount;
@@ -118,6 +253,14 @@ public class TargetDummyEntity extends Mob {
             // 客户端如果已经活了却还卡在倒地姿态，直接把死亡计时归零。
             if (!this.isDeadOrDying() && this.deathTime > 0) {
                 this.deathTime = 0;
+            }
+            return;
+        }
+        this.syncEffectData();
+        if (this.isHealthLocked()) {
+            if (this.getHealth() < this.getMaxHealth()
+                    && this.tickCount - this.lastHurtTick >= HEALTH_LOCK_HOLD_TICKS) {
+                this.setHealth(this.getMaxHealth());
             }
             return;
         }
@@ -185,10 +328,12 @@ public class TargetDummyEntity extends Mob {
             return InteractionResult.PASS;
         }
 
-        // 手持物品右键：装备到合适的槽位
+        // 手持盔甲/鞘翅右键：自动穿戴到对应槽位。
+        // 其余物品（弓/弩/三叉戟/盾牌/食物/方块等）右键有自己的用途，必须放行让原版处理，
+        // 否则对着假人拉弓、蓄力、投掷、举盾都会被当成「装备」而吞掉右键
         if (!held.isEmpty()) {
             EquipmentSlot slot = this.getEquipmentSlotForItem(held);
-            if (slot == null) {
+            if (slot == null || !slot.isArmor()) {
                 return InteractionResult.PASS;
             }
             if (!this.level().isClientSide()) {
@@ -229,9 +374,15 @@ public class TargetDummyEntity extends Mob {
         }
     }
 
-    /** 物品是否适合装进指定槽位（防止把头盔装进胸槽这种错位） */
+    /** 物品是否适合装进指定槽位：主手/副手接受任意物品（模组武器、工具、盾牌等），护甲槽按原版装备组件匹配 */
     public boolean canEquipTo(ItemStack stack, EquipmentSlot slot) {
-        return !stack.isEmpty() && this.getEquipmentSlotForItem(stack) == slot;
+        if (stack.isEmpty()) {
+            return false;
+        }
+        if (slot == EquipmentSlot.MAINHAND || slot == EquipmentSlot.OFFHAND) {
+            return true;
+        }
+        return this.getEquipmentSlotForItem(stack) == slot;
     }
 
     /** shift 快捷穿戴：不问目标槽位，用物品自身的适配槽位自动装上 */
@@ -325,6 +476,8 @@ public class TargetDummyEntity extends Mob {
         super.addAdditionalSaveData(output);
         output.putInt("RespawnTicks", this.respawnTicks);
         output.putFloat("RegenPerSecond", this.regenPerSecond);
+        output.putString("SkinName", this.getSkinName());
+        output.putBoolean("HealthLocked", this.isHealthLocked());
     }
 
     @Override
@@ -332,6 +485,8 @@ public class TargetDummyEntity extends Mob {
         super.readAdditionalSaveData(input);
         this.respawnTicks = input.getIntOr("RespawnTicks", DEFAULT_RESPAWN_TICKS);
         this.regenPerSecond = input.getFloatOr("RegenPerSecond", DEFAULT_REGEN_PER_SECOND);
+        this.setSkinName(input.getStringOr("SkinName", ""));
+        this.setHealthLocked(input.getBooleanOr("HealthLocked", false));
         // 存档时如果正躺在地上，读档后直接满血站起来，
         // 避免「死亡后立刻下线，再上线假人一直倒地」的情况。
         this.deathTime = 0;

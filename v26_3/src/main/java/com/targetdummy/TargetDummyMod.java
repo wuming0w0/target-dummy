@@ -52,5 +52,6 @@ public class TargetDummyMod implements ModInitializer {
                 .register(output -> output.accept(TARGET_DUMMY_SPAWN_EGG));
         TargetDummyCommands.register();
         TargetDummyNetworking.register();
+        DummyCombatEvents.register();
     }
 }

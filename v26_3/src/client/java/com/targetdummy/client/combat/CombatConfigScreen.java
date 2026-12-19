@@ -1,5 +1,6 @@
 package com.targetdummy.client.combat;
 
+import com.targetdummy.common.NumberInput;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -77,40 +78,37 @@ public final class CombatConfigScreen extends Screen {
     protected void init() {
         this.titleWidth = Minecraft.getInstance().font.width(Component.literal("战斗数字设置  (/combat)"));
         this.hints.clear();
-        // 左列：开关（逻辑坐标，两列行距统一 22，行行对齐）
+        // 左列：开关（逻辑坐标，两列行距统一 20，行行对齐）
         int x = 16;
         int y = 38;
         this.toggle(x, y, "伤害数字", this.config.showDamage, v -> this.config.showDamage = v,
                 "在准心周围弹出你造成的伤害数字");
-        this.toggle(x, y + 22, "回血数字", this.config.showHealing, v -> this.config.showHealing = v,
-                "生物回血时在其头顶弹出 +数字");
-        this.toggle(x, y + 44, "伤害合并", this.config.mergeDamage, v -> this.config.mergeDamage = v,
+        this.toggle(x, y + 20, "伤害明细", this.config.showDamageDetail, v -> this.config.showDamageDetail = v,
+                "在伤害数字下方用小字显示原始伤害与减免掉的数值");
+        this.toggle(x, y + 40, "伤害合并", this.config.mergeDamage, v -> this.config.mergeDamage = v,
                 "同一目标短时间内的多次伤害累加成一个数字");
-        this.toggle(x, y + 66, "回血合并", this.config.mergeHealing, v -> this.config.mergeHealing = v,
-                "同一目标短时间内的多次回血累加成一个数字");
-        this.toggle(x, y + 88, "仅自己的攻击", this.config.onlyOwnHits, v -> this.config.onlyOwnHits = v,
+        this.toggle(x, y + 60, "仅自己的攻击", this.config.onlyOwnHits, v -> this.config.onlyOwnHits = v,
                 "只统计并显示自己打出的伤害");
-        this.toggle(x, y + 110, "DPS 统计", this.config.showDps, v -> this.config.showDps = v,
+        this.toggle(x, y + 80, "DPS 统计", this.config.showDps, v -> this.config.showDps = v,
                 "准心下方显示实时 DPS 与打桩统计");
-        this.toggle(x, y + 132, "假人血条", this.config.showDummyHealth, v -> this.config.showDummyHealth = v,
+        this.toggle(x, y + 100, "假人血条", this.config.showDummyHealth, v -> this.config.showDummyHealth = v,
                 "准心指向假人时显示它的血条");
 
         // 右列：数值（与左列对称：左右边距各 16）
         int rx = 164;
         this.scaleBox = this.numberBox(rx, y, "缩放", String.format(Locale.ROOT, "%.2f", this.config.scale),
                 "数字大小倍数", "范围 0.25 – 4");
-        this.lifetimeBox = this.numberBox(rx, y + 22, "存活 tick", String.valueOf(this.config.lifetimeTicks),
+        this.lifetimeBox = this.numberBox(rx, y + 20, "存活 tick", String.valueOf(this.config.lifetimeTicks),
                 "数字停留时长，20 tick = 1 秒", "范围 5 – 200");
-        this.dpsResetBox = this.numberBox(rx, y + 44, "DPS 结算", String.valueOf(this.config.dpsResetTicks),
+        this.dpsResetBox = this.numberBox(rx, y + 40, "DPS 结算", String.valueOf(this.config.dpsResetTicks),
                 "停手多少 tick 后结算并清零一轮统计", "范围 1 – 1200，60 = 3 秒");
-        this.rangeBox = this.numberBox(rx, y + 66, "追踪范围", String.format(Locale.ROOT, "%.0f", this.config.trackRange),
+        this.rangeBox = this.numberBox(rx, y + 60, "追踪范围", String.format(Locale.ROOT, "%.0f", this.config.trackRange),
                 "统计多少格内的生物", "范围 4 – 256");
 
         // 右列：颜色
         int cy = 138;
         this.colorRow(rx, cy, "普通伤害", this.config.colorNormal, v -> this.config.colorNormal = v);
         this.colorRow(rx, cy + 22, "暴击", this.config.colorCrit, v -> this.config.colorCrit = v);
-        this.colorRow(rx, cy + 44, "回血", this.config.colorHeal, v -> this.config.colorHeal = v);
 
         this.addRenderableWidget(Button.builder(Component.literal("完成"), b -> this.saveAndClose())
                 .bounds(LW / 2 - 50, LH - 32, 100, 20).build());
@@ -151,10 +149,10 @@ public final class CombatConfigScreen extends Screen {
     }
 
     private void saveAndClose() {
-        this.config.scale = parseFloat(this.scaleBox.getValue(), this.config.scale);
-        this.config.lifetimeTicks = parseInt(this.lifetimeBox.getValue(), this.config.lifetimeTicks);
-        this.config.dpsResetTicks = parseInt(this.dpsResetBox.getValue(), this.config.dpsResetTicks);
-        this.config.trackRange = parseFloat(this.rangeBox.getValue(), (float) this.config.trackRange);
+        this.config.scale = NumberInput.parseFloat(this.scaleBox.getValue(), this.config.scale);
+        this.config.lifetimeTicks = NumberInput.parseInt(this.lifetimeBox.getValue(), this.config.lifetimeTicks);
+        this.config.dpsResetTicks = NumberInput.parseInt(this.dpsResetBox.getValue(), this.config.dpsResetTicks);
+        this.config.trackRange = NumberInput.parseFloat(this.rangeBox.getValue(), (float) this.config.trackRange);
         this.config.save();
         this.onClose();
     }
@@ -163,22 +161,6 @@ public final class CombatConfigScreen extends Screen {
     public void onClose() {
         this.config.save();
         super.onClose();
-    }
-
-    private static float parseFloat(String text, float fallback) {
-        try {
-            return Float.parseFloat(text.trim());
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
-    }
-
-    private static int parseInt(String text, int fallback) {
-        try {
-            return Integer.parseInt(text.trim());
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
     }
 
     @Override
@@ -221,14 +203,13 @@ public final class CombatConfigScreen extends Screen {
 
         // 数值框标签（框在右，标签在左，垂直居中）
         graphics.text(font, Component.literal("缩放"), rx, y + 4, 0xFFA0A0A0);
-        graphics.text(font, Component.literal("存活 tick"), rx, y + 26, 0xFFA0A0A0);
-        graphics.text(font, Component.literal("DPS 结算"), rx, y + 48, 0xFFA0A0A0);
-        graphics.text(font, Component.literal("追踪范围"), rx, y + 70, 0xFFA0A0A0);
+        graphics.text(font, Component.literal("存活 tick"), rx, y + 24, 0xFFA0A0A0);
+        graphics.text(font, Component.literal("DPS 结算"), rx, y + 44, 0xFFA0A0A0);
+        graphics.text(font, Component.literal("追踪范围"), rx, y + 64, 0xFFA0A0A0);
 
         // 颜色按钮右侧的实时色块预览
         this.swatch(graphics, 288, 138, this.config.colorNormal);
         this.swatch(graphics, 288, 160, this.config.colorCrit);
-        this.swatch(graphics, 288, 182, this.config.colorHeal);
 
         // 悬停说明：逻辑坐标判定命中，tooltip 用屏幕绝对坐标（延迟到缩放 pose 外绘制）
         for (Hint hint : this.hints) {

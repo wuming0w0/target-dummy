@@ -37,12 +37,35 @@ public final class Net {
                 server.execute(() -> handleRemove(packet, player));
             }
         });
+        ServerPlayNetworking.registerGlobalReceiver(SetSkinPacket.TYPE, (packet, player, sender) -> {
+            MinecraftServer server = player.getServer();
+            if (server != null) {
+                server.execute(() -> DummyNet.handleSetSkin(player, packet.entityId(), packet.name()));
+            }
+        });
+        ServerPlayNetworking.registerGlobalReceiver(SetDummyEffectPacket.TYPE, (packet, player, sender) -> {
+            MinecraftServer server = player.getServer();
+            if (server != null) {
+                server.execute(() -> DummyNet.handleSetEffect(player, packet.entityId(), packet.effectId(), packet.level()));
+            }
+        });
+        ServerPlayNetworking.registerGlobalReceiver(SetHealthLockPacket.TYPE, (packet, player, sender) -> {
+            MinecraftServer server = player.getServer();
+            if (server != null) {
+                server.execute(() -> DummyNet.handleSetHealthLock(player, packet.entityId(), packet.locked()));
+            }
+        });
     }
 
     /** 服务端 → 客户端：打开面板时推送当前数值 */
     public static void sendUpdateTo(ServerPlayer player, int entityId,
                                     float maxHealth, float regenPerSecond, int respawnTicks) {
         ServerPlayNetworking.send(player, new UpdateDummyPacket(entityId, maxHealth, regenPerSecond, respawnTicks));
+    }
+
+    /** 服务端 → 客户端：命中通知，让客户端把这次掉血记成玩家自己的命中，并附带原始伤害 */
+    public static void sendHitNotify(ServerPlayer player, int targetId, boolean crit, float baseDamage) {
+        ServerPlayNetworking.send(player, new HitNotifyPacket(targetId, crit, baseDamage));
     }
 
     /** 服务端 → 客户端：让客户端打开战斗数字设置界面（/combat 的服务端兜底路径） */

@@ -1,7 +1,6 @@
 package com.targetdummy.client.combat;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.targetdummy.client.Colors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;

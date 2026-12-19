@@ -11,6 +11,15 @@ import java.nio.file.Path;
  */
 public final class CombatConfig extends CombatSettings {
     private static final Path PATH = FabricLoader.getInstance().getConfigDir().resolve("damage-numbers.json");
+    /** 进程内唯一实例：/combat、面板按钮、HUD 都从这里取，避免重复读盘、改了开关却不同步 */
+    private static CombatConfig instance;
+
+    public static CombatConfig current() {
+        if (instance == null) {
+            instance = load();
+        }
+        return instance;
+    }
 
     public static CombatConfig load() {
         return read(PATH, CombatConfig.class);

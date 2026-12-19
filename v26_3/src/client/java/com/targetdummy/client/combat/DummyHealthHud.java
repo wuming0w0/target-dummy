@@ -1,6 +1,7 @@
 package com.targetdummy.client.combat;
 
 import com.targetdummy.TargetDummyEntity;
+import com.targetdummy.common.NumFormat;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -8,7 +9,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 
-import java.util.Locale;
 
 /**
  * 准心对着训练假人时，在准心下方显示它的实时血条与血量数值。
@@ -39,7 +39,7 @@ public final class DummyHealthHud {
             if (health != this.lastHealth || max != this.lastMaxHealth) {
                 this.lastHealth = health;
                 this.lastMaxHealth = max;
-                this.hpText = Component.literal(String.format(Locale.ROOT, "%.1f / %.1f", health, max));
+                this.hpText = Component.literal(NumFormat.health(health, max));
                 this.hpTextWidth = mc.font.width(this.hpText);
             }
         } else {

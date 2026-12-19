@@ -2,10 +2,14 @@ package com.targetdummy.client;
 
 import com.targetdummy.EquipDummyPayload;
 import com.targetdummy.RemoveDummyPayload;
+import com.targetdummy.SetHealthLockPayload;
+import com.targetdummy.SetSkinPayload;
 import com.targetdummy.TargetDummyEntity;
 import com.targetdummy.UpdateDummyPayload;
 import com.targetdummy.client.combat.CombatConfig;
 import com.targetdummy.client.combat.CombatConfigScreen;
+import com.targetdummy.common.NumberInput;
+import com.targetdummy.common.SkinNames;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
@@ -16,6 +20,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
@@ -34,7 +39,7 @@ import java.util.Locale;
  * 木棍右键假人弹出的配置面板，参照原版背包：左列装备竖排，中列实时 3D 模型，
  * 右列数值设置，底部背包。三种操作：拖拽换装、点选、shift+左键快装快卸；右键卸下。
  *
- * 整个面板按 UI_SCALE 整体缩小：内容用「逻辑坐标」布局（面板 300x240），
+ * 整个面板按 UI_SCALE 整体缩小：内容用「逻辑坐标」布局（面板 300x322），
  * 渲染时缩放到屏幕中心，鼠标事件逆变换回逻辑坐标以保证点击/拖拽命中正确。
  */
 public class TargetDummyScreen extends Screen {
@@ -42,11 +47,29 @@ public class TargetDummyScreen extends Screen {
     private static final float UI_SCALE = 0.75f;
     /** 逻辑面板尺寸（未缩放） */
     private static final int LW = 300;
-    private static final int LH = 266;
+    private static final int LH = 322;
 
     private static final int SLOT = 18;
-    private static final int GRID_Y = 146;
+    private static final int GRID_Y = 158;
+    private static final int INV_LABEL_Y = 147;
     private static final int STATS_X = 164;
+    private static final int STATS_HEAD_Y = 20;
+    private static final int STATS_Y = 36;
+    private static final int STATS_STEP = 22;
+    private static final int STATS_BTN_Y = 104;
+    /** 分区标题与分隔线 */
+    private static final int DIVIDER_TOP_Y = 142;
+    private static final int DIVIDER_SKIN_Y = 238;
+    private static final int DIVIDER_BOTTOM_Y = 283;
+    private static final int SKIN_HEAD_Y = 243;
+    /** 皮肤设置行：外观与药水分区 */
+    private static final int SKIN_Y = 259;
+    private static final int SKIN_BOX_X = 58;
+    private static final int SKIN_BOX_W = 110;
+    private static final int SKIN_BTN_X = 172;
+    private static final int SKIN_BTN_W = 44;
+    private static final int EFFECT_BTN_X = 220;
+    private static final int EFFECT_BTN_W = 64;
     private static final int MODEL_X1 = 72;
     private static final int MODEL_X2 = 152;
     private static final int MODEL_Y1 = 16;
@@ -73,6 +96,7 @@ public class TargetDummyScreen extends Screen {
     private static final int SELECTED_TINT = 0xC055FF55;
 
     private static final int COLOR_TEXT = 0xFFFFFFFF;
+    private static final int COLOR_SECTION = 0xFFE0E0E0;
     private static final int COLOR_LABEL = 0xFFA0A0A0;
     private static final int COLOR_HINT = 0xFF808080;
     private static final int COLOR_SELECTED = 0xFF7CFC7C;
@@ -94,6 +118,7 @@ public class TargetDummyScreen extends Screen {
     private EditBox maxHealthBox;
     private EditBox regenBox;
     private EditBox respawnBox;
+    private EditBox skinBox;
     private int titleWidth;
     // 选中状态文本在 tick 阶段量宽缓存，render pass 内不做字体测量
     private String selectedText = "未选中物品";
@@ -101,6 +126,8 @@ public class TargetDummyScreen extends Screen {
     private int selectedWidth;
     private final List<Hint> hints = new ArrayList<>();
     private Button deleteButton;
+    private Button lockButton;
+    private boolean healthLocked;
     private long deleteArmedAt;
 
     public TargetDummyScreen(UpdateDummyPayload payload) {
@@ -160,11 +187,11 @@ public class TargetDummyScreen extends Screen {
         this.refreshSelected();
 
         this.maxHealthBox = this.addRenderableWidget(
-                new EditBox(font, STATS_X + 44, 16, 76, 16, Component.literal("血量上限")));
+                new EditBox(font, STATS_X + 44, STATS_Y, 76, 16, Component.literal("血量上限")));
         this.regenBox = this.addRenderableWidget(
-                new EditBox(font, STATS_X + 44, 38, 76, 16, Component.literal("回血速度")));
+                new EditBox(font, STATS_X + 44, STATS_Y + STATS_STEP, 76, 16, Component.literal("回血速度")));
         this.respawnBox = this.addRenderableWidget(
-                new EditBox(font, STATS_X + 44, 60, 76, 16, Component.literal("复活时间")));
+                new EditBox(font, STATS_X + 44, STATS_Y + STATS_STEP * 2, 76, 16, Component.literal("复活时间")));
 
         for (EditBox box : new EditBox[]{this.maxHealthBox, this.regenBox, this.respawnBox}) {
             box.setMaxLength(8);
@@ -174,15 +201,32 @@ public class TargetDummyScreen extends Screen {
         this.regenBox.setValue(String.format(Locale.ROOT, "%.2f", this.initialRegen));
         this.respawnBox.setValue(String.format(Locale.ROOT, "%.1f", this.initialRespawnSeconds));
 
-        this.hints.clear();
-        this.hint(STATS_X, 16, 120, 20, "假人的最大血量，修改后回满", "范围 1 – 1024");
-        this.hint(STATS_X, 38, 120, 20, "脱战 5 秒后开始自动回血", "范围 0 – 1024，0 = 关闭");
-        this.hint(STATS_X, 60, 120, 20, "倒地后多少秒原地满血复活", "范围 1 – 600");
+        TargetDummyEntity dummy = this.findDummy();
+        this.healthLocked = dummy != null && dummy.isHealthLocked();
+        this.skinBox = this.addRenderableWidget(
+                new EditBox(font, SKIN_BOX_X, SKIN_Y, SKIN_BOX_W, 16, Component.literal("假人皮肤")));
+        this.skinBox.setMaxLength(16);
+        this.skinBox.setHint(Component.literal("正版玩家名"));
+        this.skinBox.setValue(dummy != null ? dummy.getSkinName() : "");
+        this.addRenderableWidget(Button.builder(Component.literal("应用"), button -> this.applySkin())
+                .bounds(SKIN_BTN_X, SKIN_Y - 1, SKIN_BTN_W, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("药水效果"), button ->
+                        Minecraft.getInstance().setScreenAndShow(new DummyEffectsScreen(this.entityId)))
+                .bounds(EFFECT_BTN_X, SKIN_Y - 1, EFFECT_BTN_W, 18).build());
 
+        this.hints.clear();
+        this.hint(STATS_X, STATS_Y, 120, 20, "假人的最大血量，修改后回满", "范围 1 – 1024");
+        this.hint(STATS_X, STATS_Y + STATS_STEP, 120, 20, "脱战 5 秒后开始自动回血", "范围 0 – 1024，0 = 关闭");
+        this.hint(STATS_X, STATS_Y + STATS_STEP * 2, 120, 20, "倒地后多少秒原地满血复活", "范围 1 – 600");
+
+        int btnW = 36;
         this.addRenderableWidget(Button.builder(Component.literal("应用"), button -> this.apply())
-                .bounds(STATS_X, 86, 60, 18).build());
+                .bounds(STATS_X, STATS_BTN_Y, btnW, 18).build());
         this.addRenderableWidget(Button.builder(Component.literal("关闭"), button -> this.onClose())
-                .bounds(STATS_X + 66, 86, 60, 18).build());
+                .bounds(STATS_X + btnW + 3, STATS_BTN_Y, btnW, 18).build());
+        this.lockButton = this.addRenderableWidget(Button.builder(this.lockLabel(), button -> this.toggleHealthLock())
+                .bounds(STATS_X + (btnW + 3) * 2, STATS_BTN_Y, 48, 18).build());
+        this.hint(STATS_X + (btnW + 3) * 2, STATS_BTN_Y, 48, 18, "无限血量：掉血后短暂显示再立刻回满、打不死", "点击立即生效，无需点应用");
 
         // 删除假人放在面板右下角的空白区，需要点两次确认，避免误触把假人删掉
         this.deleteArmedAt = 0L;
@@ -267,20 +311,51 @@ public class TargetDummyScreen extends Screen {
     }
 
     private void apply() {
-        float maxHealth = parse(this.maxHealthBox.getValue(), this.initialMaxHealth);
-        float regen = parse(this.regenBox.getValue(), this.initialRegen);
-        float respawnSeconds = parse(this.respawnBox.getValue(), this.initialRespawnSeconds);
+        float maxHealth = NumberInput.parseFloat(this.maxHealthBox.getValue(), this.initialMaxHealth);
+        float regen = NumberInput.parseFloat(this.regenBox.getValue(), this.initialRegen);
+        float respawnSeconds = NumberInput.parseFloat(this.respawnBox.getValue(), this.initialRespawnSeconds);
         ClientPlayNetworking.send(new UpdateDummyPayload(
                 this.entityId, maxHealth, regen, Math.round(respawnSeconds * 20.0f)));
         this.onClose();
     }
 
-    private static float parse(String text, float fallback) {
-        try {
-            return Float.parseFloat(text.trim());
-        } catch (NumberFormatException e) {
-            return fallback;
+    private Component lockLabel() {
+        return this.healthLocked
+                ? Component.literal("无限血:开").withStyle(ChatFormatting.GREEN)
+                : Component.literal("无限血:关");
+    }
+
+    private void toggleHealthLock() {
+        this.healthLocked = !this.healthLocked;
+        if (this.lockButton != null) {
+            this.lockButton.setMessage(this.lockLabel());
         }
+        ClientPlayNetworking.send(new SetHealthLockPayload(this.entityId, this.healthLocked));
+    }
+
+    /** 皮肤「应用」：输入框留空表示取消皮肤，提交后不关面板，等皮肤下载完自动刷新模型 */
+    private void applySkin() {
+        if (this.skinBox == null) {
+            return;
+        }
+        String name = this.skinBox.getValue().trim();
+        if (!name.isEmpty() && !SkinNames.isValid(name)) {
+            Minecraft.getInstance().gui.hud.setOverlayMessage(
+                    Component.literal("不是有效的正版玩家名：" + name).withStyle(ChatFormatting.RED), false);
+            return;
+        }
+        ClientPlayNetworking.send(new SetSkinPayload(this.entityId, name));
+        Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal(
+                name.isEmpty() ? "正在取消假人皮肤" : "正在查询正版玩家 " + name + " ..."), false);
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (this.skinBox != null && this.skinBox.isFocused() && event.isConfirmation()) {
+            this.applySkin();
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
     private void send(int slotIndex, int inventorySlot) {
@@ -398,13 +473,13 @@ public class TargetDummyScreen extends Screen {
         return -1;
     }
 
-    private LivingEntity findDummy() {
+    private TargetDummyEntity findDummy() {
         Minecraft client = Minecraft.getInstance();
         if (client.level == null) {
             return null;
         }
         Entity entity = client.level.getEntity(this.entityId);
-        return entity instanceof LivingEntity living ? living : null;
+        return entity instanceof TargetDummyEntity dummy ? dummy : null;
     }
 
     private Inventory playerInventory() {
@@ -434,14 +509,20 @@ public class TargetDummyScreen extends Screen {
         this.renderGear(graphics, font, lmX, lmY, mouseX, mouseY);
         this.renderInventory(graphics, font, lmX, lmY, mouseX, mouseY);
 
-        graphics.text(font, Component.literal("血量上限"), STATS_X, 20, COLOR_LABEL);
-        graphics.text(font, Component.literal("回血 / 秒"), STATS_X, 42, COLOR_LABEL);
-        graphics.text(font, Component.literal("复活 / 秒"), STATS_X, 64, COLOR_LABEL);
-        graphics.text(font, Component.literal("拖拽/点选装备到槽位"), STATS_X, 112, COLOR_HINT);
-        graphics.text(font, Component.literal("shift装卸 右键卸下"), STATS_X, 123, COLOR_HINT);
+        graphics.text(font, Component.literal("数值与状态"), STATS_X, STATS_HEAD_Y, COLOR_SECTION);
+        graphics.text(font, Component.literal("血量上限"), STATS_X, STATS_Y + 4, COLOR_LABEL);
+        graphics.text(font, Component.literal("回血 / 秒"), STATS_X, STATS_Y + STATS_STEP + 4, COLOR_LABEL);
+        graphics.text(font, Component.literal("复活 / 秒"), STATS_X, STATS_Y + STATS_STEP * 2 + 4, COLOR_LABEL);
+        graphics.text(font, Component.literal("拖拽/点选/shift/右键 换装"), 16, 132, COLOR_HINT);
 
-        // 背包区与上方内容分隔
-        graphics.fill(16, 130, LW - 16, 131, 0x60000000);
+        // 分区：数值区、背包区、外观与药水区、底部操作区
+        graphics.fill(16, DIVIDER_TOP_Y, LW - 16, DIVIDER_TOP_Y + 1, 0x60000000);
+        graphics.fill(16, DIVIDER_SKIN_Y, LW - 16, DIVIDER_SKIN_Y + 1, 0x60000000);
+        graphics.fill(16, DIVIDER_BOTTOM_Y, LW - 16, DIVIDER_BOTTOM_Y + 1, 0x60000000);
+
+        // 皮肤设置行：标签 + 输入框 + 应用（输入框和按钮由控件渲染负责，留空应用 = 取消皮肤）
+        graphics.text(font, Component.literal("外观与药水"), 16, SKIN_HEAD_Y, COLOR_SECTION);
+        graphics.text(font, Component.literal("假人皮肤"), 16, SKIN_Y + 4, COLOR_LABEL);
 
         // 底部空白区：左边提示删除方式，右边是「删除假人」按钮（按钮由控件渲染负责）
         graphics.text(font, Component.literal("潜行 + 木棍右键 = 删除假人"), 16, LH - 24, COLOR_HINT);
@@ -519,9 +600,9 @@ public class TargetDummyScreen extends Screen {
 
     private void renderInventory(GuiGraphicsExtractor graphics, Font font, int lmX, int lmY, int screenX, int screenY) {
         // 「背包」左对齐网格左缘，选中状态右对齐网格右缘，同一行两头分开
-        graphics.text(font, Component.literal("背包"), this.invX(0), 135, COLOR_TEXT);
+        graphics.text(font, Component.literal("背包"), this.invX(0), INV_LABEL_Y, COLOR_TEXT);
         graphics.text(font, Component.literal(this.selectedText),
-                this.invX(8) + SLOT - this.selectedWidth, 135, this.selectedColor);
+                this.invX(8) + SLOT - this.selectedWidth, INV_LABEL_Y, this.selectedColor);
 
         Inventory inventory = this.playerInventory();
         for (int row = 0; row < 4; row++) {

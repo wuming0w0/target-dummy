@@ -43,6 +43,6 @@ public final class CombatUi {
             return;
         }
         LOGGER.info("[targetdummy] 正在打开战斗数字设置界面");
-        mc.setScreen(new CombatConfigScreen(CombatHud.config()));
+        mc.setScreen(new CombatConfigScreen(CombatConfig.current()));
     }
 }

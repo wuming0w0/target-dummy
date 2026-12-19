@@ -1,9 +1,14 @@
 package com.targetdummy.client;
 
 import com.targetdummy.EquipDummyPayload;
+import com.targetdummy.HitNotifyPayload;
 import com.targetdummy.OpenCombatPayload;
 import com.targetdummy.RemoveDummyPayload;
+import com.targetdummy.SetDummyEffectPayload;
+import com.targetdummy.SetHealthLockPayload;
+import com.targetdummy.SetSkinPayload;
 import com.targetdummy.UpdateDummyPayload;
+import com.targetdummy.client.combat.CombatHud;
 import com.targetdummy.client.combat.CombatUi;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
@@ -22,6 +27,9 @@ public final class ClientNet {
         // 只登记请求，setScreen 由下一 tick 的 CombatUi.tick 来做
         ClientPlayNetworking.registerGlobalReceiver(OpenCombatPayload.TYPE,
                 (payload, context) -> CombatUi.requestOpen());
+        // 服务端命中通知（弓、弩、三叉戟、近战等），记成自己的命中，并附带原始伤害
+        ClientPlayNetworking.registerGlobalReceiver(HitNotifyPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> CombatHud.onServerHit(payload.targetId(), payload.crit(), payload.baseDamage())));
     }
 
     public static void sendUpdate(int entityId, float maxHealth, float regenPerSecond, int respawnTicks) {
@@ -35,5 +43,20 @@ public final class ClientNet {
     /** 面板里的「删除假人」按钮：请求服务端把假人连同装备一起处理掉 */
     public static void sendRemove(int entityId) {
         ClientPlayNetworking.send(new RemoveDummyPayload(entityId));
+    }
+
+    /** 面板里的皮肤「应用」：name 为空表示取消皮肤 */
+    public static void sendSkin(int entityId, String name) {
+        ClientPlayNetworking.send(new SetSkinPayload(entityId, name));
+    }
+
+    /** 药水效果界面切换效果：level = 0 表示关闭 */
+    public static void sendEffect(int entityId, String effectId, int level) {
+        ClientPlayNetworking.send(new SetDummyEffectPayload(entityId, effectId, level));
+    }
+
+    /** 面板里的无限血量开关：点击立即生效 */
+    public static void sendHealthLock(int entityId, boolean locked) {
+        ClientPlayNetworking.send(new SetHealthLockPayload(entityId, locked));
     }
 }

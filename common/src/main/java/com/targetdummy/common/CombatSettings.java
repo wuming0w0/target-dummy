@@ -17,9 +17,8 @@ public class CombatSettings {
     public int lifetimeTicks = 24;
     public boolean onlyOwnHits = true;
     public boolean showDamage = true;
-    public boolean showHealing = true;
+    public boolean showDamageDetail = true;
     public boolean mergeDamage = true;
-    public boolean mergeHealing = true;
     public boolean showDps = true;
     public boolean showDummyHealth = true;
     public int dpsResetTicks = 60;
@@ -28,7 +27,6 @@ public class CombatSettings {
     public double trackRange = 48.0;
     public int colorNormal = 0xFFE3B0;
     public int colorCrit = 0xFF7A2A;
-    public int colorHeal = 0x55FF55;
 
     protected static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 

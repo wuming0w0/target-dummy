@@ -9,7 +9,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,7 +28,6 @@ public class TargetDummyClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(CombatHud::tick);
         // 1.20.1 的 HUD 回调第二个参数是 float partial tick
         HudRenderCallback.EVENT.register((graphics, tickDelta) -> CombatHud.renderHud(graphics, tickDelta));
-        WorldRenderEvents.AFTER_TRANSLUCENT.register(ctx -> CombatHud.renderWorld(ctx, ctx.tickDelta()));
 
         // /combat 打开游戏内配置界面（1.20.1 里叫 ClientCommandManager）
         // 注意：这里只能「登记请求」，由下一 tick 的 CombatUi.tick 打开界面，

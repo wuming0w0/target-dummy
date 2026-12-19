@@ -31,3 +31,9 @@ subprojects {
 		}
 	}
 }
+
+tasks.register('selfTest') {
+	group = 'verification'
+	description = 'Run the shared pure-Java core self tests.'
+	dependsOn ':common:selfTest'
+}

@@ -23,7 +23,11 @@ public final class Net {
         PayloadTypeRegistry.playS2C().register(UpdateDummyPayload.TYPE, UpdateDummyPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(EquipDummyPayload.TYPE, EquipDummyPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(RemoveDummyPayload.TYPE, RemoveDummyPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(SetSkinPayload.TYPE, SetSkinPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(SetDummyEffectPayload.TYPE, SetDummyEffectPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(SetHealthLockPayload.TYPE, SetHealthLockPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(OpenCombatPayload.TYPE, OpenCombatPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(HitNotifyPayload.TYPE, HitNotifyPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(EquipDummyPayload.TYPE,
                 (payload, context) -> handleEquip(payload, context.player()));
@@ -31,12 +35,23 @@ public final class Net {
                 (payload, context) -> handleUpdate(payload, context.player()));
         ServerPlayNetworking.registerGlobalReceiver(RemoveDummyPayload.TYPE,
                 (payload, context) -> handleRemove(payload, context.player()));
+        ServerPlayNetworking.registerGlobalReceiver(SetSkinPayload.TYPE,
+                (payload, context) -> DummyNet.handleSetSkin(context.player(), payload.entityId(), payload.name()));
+        ServerPlayNetworking.registerGlobalReceiver(SetDummyEffectPayload.TYPE,
+                (payload, context) -> DummyNet.handleSetEffect(context.player(), payload.entityId(), payload.effectId(), payload.level()));
+        ServerPlayNetworking.registerGlobalReceiver(SetHealthLockPayload.TYPE,
+                (payload, context) -> DummyNet.handleSetHealthLock(context.player(), payload.entityId(), payload.locked()));
     }
 
     /** 服务端 → 客户端：打开面板时推送当前数值 */
     public static void sendUpdateTo(ServerPlayer player, int entityId,
                                     float maxHealth, float regenPerSecond, int respawnTicks) {
         ServerPlayNetworking.send(player, new UpdateDummyPayload(entityId, maxHealth, regenPerSecond, respawnTicks));
+    }
+
+    /** 服务端 → 客户端：命中通知，让客户端把这次掉血记成玩家自己的命中，并附带原始伤害 */
+    public static void sendHitNotify(ServerPlayer player, int targetId, boolean crit, float baseDamage) {
+        ServerPlayNetworking.send(player, new HitNotifyPayload(targetId, crit, baseDamage));
     }
 
     /** 服务端 → 客户端：让客户端打开战斗数字设置界面（/combat 的服务端兜底路径） */

@@ -2,6 +2,7 @@ package com.targetdummy;
 
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,13 +30,15 @@ import java.util.List;
  * 血量上限、回血速度、复活时间可用 /targetdummy 命令或在面板里调整；
  * 手持装备右键穿戴，潜行 + 空手右键逐件脱下。
  */
-public class TargetDummyEntity extends Mob {
+public class TargetDummyEntity extends DummyBase {
     /** 默认复活等待：60 tick = 3 秒 */
     public static final int DEFAULT_RESPAWN_TICKS = 60;
     /** 距上次受击超过多少 tick 开始回血，100 tick = 5 秒 */
     public static final int REGEN_DELAY_TICKS = 100;
     /** 默认每秒回血量 */
     public static final float DEFAULT_REGEN_PER_SECOND = 1.0f;
+    /** 锁血时掉血保留的 tick 数，保证客户端收到一次掉血飘出伤害数字后再回满 */
+    private static final int HEALTH_LOCK_HOLD_TICKS = 2;
 
     /** 潜行空手右键时的脱装备顺序 */
     private static final EquipmentSlot[] UNEQUIP_ORDER = {
@@ -94,6 +97,13 @@ public class TargetDummyEntity extends Mob {
         this.setHealth(value);
     }
 
+    /** 原版怪物只在准星指着时才显示名牌，这里让有名字的假人始终显示头顶名字 */
+    @Override
+    public void setCustomName(Component name) {
+        super.setCustomName(name);
+        this.setCustomNameVisible(name != null);
+    }
+
     @Override
     public HumanoidArm getMainArm() {
         return HumanoidArm.RIGHT;
@@ -101,6 +111,13 @@ public class TargetDummyEntity extends Mob {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
+        if (this.isHealthLocked()) {
+            // 至少留 0.01 血，单发超高伤害也不会进入死亡流程
+            amount = Math.min(amount, Math.max(0.0f, this.getHealth() - 0.01f));
+            if (amount <= 0.0f) {
+                return false;
+            }
+        }
         boolean hurt = super.hurt(source, amount);
         if (hurt) {
             this.lastHurtTick = this.tickCount;
@@ -116,6 +133,13 @@ public class TargetDummyEntity extends Mob {
             // 客户端如果已经活了却还卡在倒地姿态，直接把死亡计时归零。
             if (!this.isDeadOrDying() && this.deathTime > 0) {
                 this.deathTime = 0;
+            }
+            return;
+        }
+        if (this.isHealthLocked()) {
+            if (this.getHealth() < this.getMaxHealth()
+                    && this.tickCount - this.lastHurtTick >= HEALTH_LOCK_HOLD_TICKS) {
+                this.setHealth(this.getMaxHealth());
             }
             return;
         }
@@ -178,10 +202,12 @@ public class TargetDummyEntity extends Mob {
             return InteractionResult.PASS;
         }
 
-        // 手持物品右键：装备到合适的槽位
+        // 手持盔甲/鞘翅右键：自动穿戴到对应槽位。
+        // 其余物品（弓/弩/三叉戟/盾牌/食物/方块等）右键有自己的用途，必须放行让原版处理，
+        // 否则对着假人拉弓、蓄力、投掷、举盾都会被当成「装备」而吞掉右键
         if (!held.isEmpty()) {
             EquipmentSlot slot = Compat.slotForItem(this, held);
-            if (slot == null) {
+            if (slot == null || !slot.isArmor()) {
                 return InteractionResult.PASS;
             }
             if (!this.level().isClientSide()) {
@@ -222,9 +248,15 @@ public class TargetDummyEntity extends Mob {
         }
     }
 
-    /** 物品是否适合装进指定槽位（防止把头盔装进胸槽这种错位） */
+    /** 物品是否适合装进指定槽位：主手/副手接受任意物品（模组武器、工具、盾牌等），护甲槽按原版装备槽位匹配 */
     public boolean canEquipTo(ItemStack stack, EquipmentSlot slot) {
-        return !stack.isEmpty() && Compat.slotForItem(this, stack) == slot;
+        if (stack.isEmpty()) {
+            return false;
+        }
+        if (slot == EquipmentSlot.MAINHAND || slot == EquipmentSlot.OFFHAND) {
+            return true;
+        }
+        return Compat.slotForItem(this, stack) == slot;
     }
 
     /** shift 快捷穿戴：不问目标槽位，用物品自身的适配槽位自动装上 */
@@ -317,6 +349,8 @@ public class TargetDummyEntity extends Mob {
         super.addAdditionalSaveData(tag);
         tag.putInt("RespawnTicks", this.respawnTicks);
         tag.putFloat("RegenPerSecond", this.regenPerSecond);
+        tag.putString("SkinName", this.getSkinName());
+        tag.putBoolean("HealthLocked", this.isHealthLocked());
     }
 
     @Override
@@ -324,6 +358,8 @@ public class TargetDummyEntity extends Mob {
         super.readAdditionalSaveData(tag);
         this.respawnTicks = tag.contains("RespawnTicks") ? tag.getInt("RespawnTicks") : DEFAULT_RESPAWN_TICKS;
         this.regenPerSecond = tag.contains("RegenPerSecond") ? tag.getFloat("RegenPerSecond") : DEFAULT_REGEN_PER_SECOND;
+        this.setSkinName(tag.contains("SkinName") ? tag.getString("SkinName") : "");
+        this.setHealthLocked(tag.contains("HealthLocked") && tag.getBoolean("HealthLocked"));
         // 存档时如果正躺在地上，读档后直接满血站起来，
         // 避免「死亡后立刻下线，再上线假人一直倒地」的情况。
         this.deathTime = 0;

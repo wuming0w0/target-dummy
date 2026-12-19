@@ -20,6 +20,54 @@ public final class TargetDummyNetworking {
         PayloadTypeRegistry.clientboundPlay().register(UpdateDummyPayload.TYPE, UpdateDummyPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(EquipDummyPayload.TYPE, EquipDummyPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(RemoveDummyPayload.TYPE, RemoveDummyPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(SetSkinPayload.TYPE, SetSkinPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(SetDummyEffectPayload.TYPE, SetDummyEffectPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(SetHealthLockPayload.TYPE, SetHealthLockPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HitNotifyPayload.TYPE, HitNotifyPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(SetHealthLockPayload.TYPE, (payload, context) -> {
+            ServerPlayer player = context.player();
+            if (!(player.level() instanceof ServerLevel serverLevel)) {
+                return;
+            }
+            Entity entity = serverLevel.getEntity(payload.entityId());
+            if (!(entity instanceof TargetDummyEntity dummy)) {
+                return;
+            }
+            if (dummy.distanceTo(player) > 8.0) {
+                return;
+            }
+            dummy.setHealthLocked(payload.locked());
+        });
+        ServerPlayNetworking.registerGlobalReceiver(SetDummyEffectPayload.TYPE, (payload, context) -> {
+            ServerPlayer player = context.player();
+            if (!(player.level() instanceof ServerLevel serverLevel)) {
+                return;
+            }
+            Entity entity = serverLevel.getEntity(payload.entityId());
+            if (!(entity instanceof TargetDummyEntity dummy)) {
+                return;
+            }
+            // 只允许操作自己身边的假人，防止跨距离改数据
+            if (dummy.distanceTo(player) > 8.0) {
+                return;
+            }
+            dummy.setDummyEffect(payload.effectId(), payload.level());
+        });
+        ServerPlayNetworking.registerGlobalReceiver(SetSkinPayload.TYPE, (payload, context) -> {
+            ServerPlayer player = context.player();
+            if (!(player.level() instanceof ServerLevel serverLevel)) {
+                return;
+            }
+            Entity entity = serverLevel.getEntity(payload.entityId());
+            if (!(entity instanceof TargetDummyEntity dummy)) {
+                return;
+            }
+            // 只允许操作自己身边的假人，防止跨距离改数据
+            if (dummy.distanceTo(player) > 8.0) {
+                return;
+            }
+            TargetDummyCommands.applySkinFromPanel(player, dummy, payload.name());
+        });
         ServerPlayNetworking.registerGlobalReceiver(RemoveDummyPayload.TYPE, (payload, context) -> {
             ServerPlayer player = context.player();
             if (!(player.level() instanceof ServerLevel serverLevel)) {

@@ -37,6 +37,33 @@ final class DummyNet {
         return dummy;
     }
 
+    /** 面板提交皮肤：entityId 对应假人 + 正版玩家名（空串 = 取消皮肤） */
+    static void handleSetSkin(ServerPlayer player, int entityId, String name) {
+        TargetDummyEntity dummy = findDummy(player.level(), player, entityId);
+        if (dummy == null) {
+            return;
+        }
+        TargetDummyCommands.applySkinFromPanel(player, dummy, name);
+    }
+
+    /** 面板切换药水效果：entityId 对应假人 + 效果 id + 等级（0 = 关闭） */
+    static void handleSetEffect(ServerPlayer player, int entityId, String effectId, int level) {
+        TargetDummyEntity dummy = findDummy(player.level(), player, entityId);
+        if (dummy == null) {
+            return;
+        }
+        dummy.setDummyEffect(effectId, level);
+    }
+
+    /** 面板切换无限血量：entityId 对应假人 + 开关 */
+    static void handleSetHealthLock(ServerPlayer player, int entityId, boolean locked) {
+        TargetDummyEntity dummy = findDummy(player.level(), player, entityId);
+        if (dummy == null) {
+            return;
+        }
+        dummy.setHealthLocked(locked);
+    }
+
     /** 夹取 float，顺带把 NaN 收进下界，防止客户端传 NaN 把属性写坏 */
     static float clamp(float value, float min, float max) {
         if (Float.isNaN(value)) {
