@@ -12,16 +12,25 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 客户端皮肤缓存（1.20.1 / 1.21.1 共用）：按正版玩家名异步解析 UUID 与皮肤，
  * 各版本登记贴图的方式不同，放在各自版本的 SkinLookup 里。
- * 下载中或失败返回 null，渲染器回退默认僵尸外观；失败后 10 秒再重试。
+ * 下载中或失败返回 null，渲染器回退默认僵尸外观。
+ *
+ * <p>加固点：
+ * <ul>
+ *   <li>玩家名大小写不敏感：{@code Notch} 与 {@code notch} 共用同一份缓存，不重复发请求</li>
+ *   <li>单次加载 20 秒超时：避免请求卡死时 {@code loading} 永远为真，整局都拿不到皮肤</li>
+ *   <li>失败按 10 秒起指数退避（最长 5 分钟）：离线 / 限流时不会每隔 10 秒反复打网络</li>
+ * </ul>
  */
 public final class DummySkins {
     public record Skin(ResourceLocation texture, boolean slim) {
@@ -29,6 +38,11 @@ public final class DummySkins {
 
     record SkinData(String url, boolean slim, String texturesValue) {
     }
+
+    private static final long BASE_RETRY_MS = 10_000L;
+    private static final long MAX_RETRY_MS = 300_000L;
+    private static final long LOAD_TIMEOUT_SECONDS = 20L;
+    private static final int MAX_CACHE_ENTRIES = 64;
 
     private static final Map<String, Entry> CACHE = new HashMap<>();
     private static final HttpClient HTTP = HttpClient.newBuilder()
@@ -45,6 +59,7 @@ public final class DummySkins {
         volatile Skin result;
         volatile boolean loading;
         volatile long retryAfterMs;
+        volatile int failures;
     }
 
     private DummySkins() {
@@ -54,15 +69,17 @@ public final class DummySkins {
         if (name == null || name.isEmpty()) {
             return null;
         }
+        // 正版玩家名不区分大小写，用规范化后的 key 共用缓存
+        String key = name.toLowerCase(Locale.ROOT);
         Entry entry;
         synchronized (CACHE) {
-            entry = CACHE.get(name);
+            entry = CACHE.get(key);
             if (entry == null) {
-                if (CACHE.size() > 64) {
+                if (CACHE.size() >= MAX_CACHE_ENTRIES) {
                     CACHE.clear();
                 }
                 entry = new Entry();
-                CACHE.put(name, entry);
+                CACHE.put(key, entry);
             }
         }
         Skin skin = entry.result;
@@ -80,17 +97,30 @@ public final class DummySkins {
         }
         Entry target = entry;
         CompletableFuture.supplyAsync(() -> lookupUuid(name), IO)
-                .thenCompose(uuid -> uuid == null
-                        ? CompletableFuture.completedFuture(null)
-                        : SkinLookup.load(name, uuid))
+                .thenCompose(uuid -> {
+                    if (uuid == null) {
+                        return CompletableFuture.completedFuture(null);
+                    }
+                    SkinData data = fetchSkinData(uuid);
+                    if (data == null) {
+                        return CompletableFuture.completedFuture(null);
+                    }
+                    return SkinLookup.load(name, uuid, data);
+                })
+                .orTimeout(LOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .exceptionally(error -> null)
                 .whenComplete((loaded, error) -> {
                     synchronized (target) {
                         target.loading = false;
                         if (loaded != null) {
                             target.result = loaded;
+                            target.failures = 0;
+                            target.retryAfterMs = 0L;
                         } else {
-                            target.retryAfterMs = System.currentTimeMillis() + 10_000L;
+                            target.failures++;
+                            long delay = Math.min(MAX_RETRY_MS,
+                                    BASE_RETRY_MS << Math.min(target.failures - 1, 5));
+                            target.retryAfterMs = System.currentTimeMillis() + delay;
                         }
                     }
                 });
@@ -115,7 +145,7 @@ public final class DummySkins {
         }
     }
 
-    /** UUID → 皮肤下载地址与宽/瘦模型（1.20.1 端直接登记贴图时用），失败返回 null */
+    /** UUID → 皮肤下载地址与宽/瘦模型，失败返回 null */
     static SkinData fetchSkinData(UUID uuid) {
         String id = uuid.toString().replace("-", "");
         JsonObject json = getJson("https://sessionserver.mojang.com/session/minecraft/profile/" + id);

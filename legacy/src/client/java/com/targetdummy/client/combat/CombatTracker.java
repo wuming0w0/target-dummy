@@ -7,6 +7,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 
 import java.util.HashMap;
@@ -79,14 +80,15 @@ public final class CombatTracker {
         double rangeSq = config.trackRange * config.trackRange;
         seen.clear();
 
-        for (Entity entity : mc.level.entitiesForRendering()) {
-            if (!(entity instanceof LivingEntity living) || entity == mc.player) {
-                continue;
-            }
-            if (entity.distanceToSqr(mc.player) > rangeSq) {
-                continue;
-            }
-            int id = entity.getId();
+        // 走区块实体索引的空间查询并按 LivingEntity 过滤，不再遍历全世界的实体再逐个类型判断，
+        // trackRange 调大或场景里实体很多时更省 CPU
+        double range = config.trackRange;
+        AABB box = new AABB(
+                mc.player.getX() - range, mc.player.getY() - range, mc.player.getZ() - range,
+                mc.player.getX() + range, mc.player.getY() + range, mc.player.getZ() + range);
+        for (LivingEntity living : mc.level.getEntitiesOfClass(LivingEntity.class, box,
+                candidate -> candidate != mc.player && candidate.distanceToSqr(mc.player) <= rangeSq)) {
+            int id = living.getId();
             seen.add(id);
             float health = living.getHealth();
             Float prev = lastHealth.put(id, health);

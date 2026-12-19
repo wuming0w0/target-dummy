@@ -9,6 +9,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
@@ -161,6 +162,16 @@ public final class CombatConfigScreen extends Screen {
     public void onClose() {
         this.config.save();
         super.onClose();
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (event.isConfirmation() && (this.scaleBox.isFocused() || this.lifetimeBox.isFocused()
+                || this.dpsResetBox.isFocused() || this.rangeBox.isFocused())) {
+            this.saveAndClose();
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
     @Override

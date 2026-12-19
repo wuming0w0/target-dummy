@@ -165,6 +165,18 @@ public final class CombatConfigScreen extends Screen {
     }
 
     @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        boolean enter = keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER
+                || keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
+        if (enter && (this.scaleBox.isFocused() || this.lifetimeBox.isFocused()
+                || this.dpsResetBox.isFocused() || this.rangeBox.isFocused())) {
+            this.saveAndClose();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         return super.mouseClicked(this.lx(mouseX), this.ly(mouseY), button);
     }

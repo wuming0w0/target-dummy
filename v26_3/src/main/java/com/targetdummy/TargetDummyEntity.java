@@ -1,6 +1,7 @@
 package com.targetdummy;
 
 import com.targetdummy.common.DummyEffectsData;
+import com.targetdummy.common.SkinNames;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.core.Holder;
@@ -215,13 +216,14 @@ public class TargetDummyEntity extends Mob {
         this.regenPerSecond = Math.max(0.0f, value);
     }
 
-    /** 调整血量上限并直接回满，方便重新开始一轮测试 */
+    /** 调整血量上限并直接回满，方便重新开始一轮测试；入口自身再夹取一次，不依赖调用方 */
     public void setMaxHealth(float value) {
+        float clamped = Float.isFinite(value) ? Math.max(1.0f, Math.min(value, 1024.0f)) : 20.0f;
         AttributeInstance attribute = this.getAttribute(Attributes.MAX_HEALTH);
         if (attribute != null) {
-            attribute.setBaseValue(value);
+            attribute.setBaseValue(clamped);
         }
-        this.setHealth(value);
+        this.setHealth(clamped);
     }
 
     @Override
@@ -294,6 +296,19 @@ public class TargetDummyEntity extends Mob {
     @Override
     public boolean isPushable() {
         return false;
+    }
+
+    /**
+     * /kill 等外部移除路径：不能原版直接移除把六格装备一起吞掉，
+     * 和 /targetdummy remove 一样先把装备掉在脚下再移除；面板 / 潜行木棍 / 命令删除都先清空槽位，不会重复掉落。
+     */
+    @Override
+    public void kill(ServerLevel level) {
+        if (this.level().isClientSide()) {
+            super.kill(level);
+            return;
+        }
+        this.removeDummy(null);
     }
 
     @Override
@@ -483,9 +498,14 @@ public class TargetDummyEntity extends Mob {
     @Override
     protected void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
-        this.respawnTicks = input.getIntOr("RespawnTicks", DEFAULT_RESPAWN_TICKS);
-        this.regenPerSecond = input.getFloatOr("RegenPerSecond", DEFAULT_REGEN_PER_SECOND);
-        this.setSkinName(input.getStringOr("SkinName", ""));
+        // 存档可能来自旧版本或被手改：读档时统一夹回合法范围，避免 0 / 负数 / NaN 写进逻辑
+        int respawn = input.getIntOr("RespawnTicks", DEFAULT_RESPAWN_TICKS);
+        this.respawnTicks = Math.max(1, Math.min(respawn, 600 * 20));
+        float regen = input.getFloatOr("RegenPerSecond", DEFAULT_REGEN_PER_SECOND);
+        this.regenPerSecond = Float.isFinite(regen)
+                ? Math.max(0.0f, Math.min(regen, 1024.0f)) : DEFAULT_REGEN_PER_SECOND;
+        String skin = input.getStringOr("SkinName", "");
+        this.setSkinName(SkinNames.isValid(skin) ? skin : "");
         this.setHealthLocked(input.getBooleanOr("HealthLocked", false));
         // 存档时如果正躺在地上，读档后直接满血站起来，
         // 避免「死亡后立刻下线，再上线假人一直倒地」的情况。

@@ -10,7 +10,10 @@ public final class NumberInput {
             return fallback;
         }
         try {
-            return Float.parseFloat(text.trim());
+            float value = Float.parseFloat(text.trim());
+            // 面板输入框允许输入任意字符，"NaN"/"Infinity" 会被 Float.parseFloat 接受，
+            // 不拦下来就会把 NaN 送进属性 / 渲染参数，所以非有限值一律当输入失败处理
+            return Float.isFinite(value) ? value : fallback;
         } catch (NumberFormatException e) {
             return fallback;
         }

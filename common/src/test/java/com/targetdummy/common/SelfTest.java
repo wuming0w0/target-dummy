@@ -209,7 +209,10 @@ public final class SelfTest {
         near("空串回退", NumberInput.parseFloat("", 3.0f), 3.0f);
         near("乱输回退", NumberInput.parseFloat("abc", 3.0f), 3.0f);
         near("null 回退", NumberInput.parseFloat(null, 3.0f), 3.0f);
-        check("NaN 保持原解析行为", Float.isNaN(NumberInput.parseFloat("NaN", 3.0f)));
+        near("NaN 回退默认值", NumberInput.parseFloat("NaN", 3.0f), 3.0f);
+        near("Infinity 回退默认值", NumberInput.parseFloat("Infinity", 3.0f), 3.0f);
+        near("负 Infinity 回退默认值", NumberInput.parseFloat("-Infinity", 3.0f), 3.0f);
+        near("科学计数法仍可用", NumberInput.parseFloat("1.5e2", 3.0f), 150.0f);
         check("整数带空格", NumberInput.parseInt(" 42 ", 0) == 42);
         check("小数按整数解析失败回退", NumberInput.parseInt("3.5", 9) == 9);
         check("null 整数回退", NumberInput.parseInt(null, 9) == 9);
@@ -272,6 +275,7 @@ public final class SelfTest {
             saved.scale = 1.5f;
             saved.colorCrit = 0xFF112233;
             saved.save(file);
+            check("原子保存不残留临时文件", !Files.exists(dir.resolve("damage-numbers.json.tmp")));
             CombatSettings loaded = CombatSettings.load(file);
             check("读写往返 lifetimeTicks", loaded.lifetimeTicks == 42);
             check("读写往返 onlyOwnHits", !loaded.onlyOwnHits);
@@ -313,6 +317,25 @@ public final class SelfTest {
             Files.writeString(empty, "");
             CombatSettings blank = CombatSettings.load(empty);
             check("空配置文件回落默认值", blank.lifetimeTicks == 24 && blank.trackRange == 48.0);
+
+            // 覆盖已有配置后不留 .tmp，内容完整可再次解析
+            saved.lifetimeTicks = 77;
+            saved.save(file);
+            check("二次保存无 .tmp 残留", !Files.exists(dir.resolve("damage-numbers.json.tmp")));
+            check("二次保存内容为最新值", CombatSettings.load(file).lifetimeTicks == 77);
+
+            // Path 没有父目录（裸文件名）时也不应抛异常
+            CombatSettings bare = new CombatSettings();
+            boolean bareSaved = true;
+            try {
+                bare.save(Path.of("targetdummy-selftest-bare.json"));
+            } catch (RuntimeException e) {
+                bareSaved = false;
+            } finally {
+                Files.deleteIfExists(Path.of("targetdummy-selftest-bare.json"));
+                Files.deleteIfExists(Path.of("targetdummy-selftest-bare.json.tmp"));
+            }
+            check("无父目录路径保存不抛异常", bareSaved);
         } finally {
             try (var stream = Files.walk(dir)) {
                 stream.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {

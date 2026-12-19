@@ -1,6 +1,7 @@
 package com.targetdummy;
 
 import com.mojang.datafixers.util.Pair;
+import com.targetdummy.common.SkinNames;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
@@ -88,13 +89,14 @@ public class TargetDummyEntity extends DummyBase {
         this.regenPerSecond = Math.max(0.0f, value);
     }
 
-    /** 调整血量上限并直接回满，方便重新开始一轮测试 */
+    /** 调整血量上限并直接回满，方便重新开始一轮测试；入口自身再夹取一次，不依赖调用方 */
     public void setMaxHealth(float value) {
+        float clamped = Float.isFinite(value) ? Math.max(1.0f, Math.min(value, 1024.0f)) : 20.0f;
         AttributeInstance attribute = this.getAttribute(Attributes.MAX_HEALTH);
         if (attribute != null) {
-            attribute.setBaseValue(value);
+            attribute.setBaseValue(clamped);
         }
-        this.setHealth(value);
+        this.setHealth(clamped);
     }
 
     /** 原版怪物只在准星指着时才显示名牌，这里让有名字的假人始终显示头顶名字 */
@@ -168,6 +170,18 @@ public class TargetDummyEntity extends DummyBase {
     @Override
     public boolean isPushable() {
         return false;
+    }
+
+    /**
+     * /kill 等外部移除路径：不能像原版那样直接 discard 把六格装备一起吞掉，
+     * 和 /targetdummy remove 一样先把装备掉在脚下再移除；面板 / 潜行木棍 / 命令删除都先清空槽位，不会重复掉落。
+     */
+    @Override
+    public void kill() {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        this.removeDummy(null);
     }
 
     @Override
@@ -356,9 +370,14 @@ public class TargetDummyEntity extends DummyBase {
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
-        this.respawnTicks = tag.contains("RespawnTicks") ? tag.getInt("RespawnTicks") : DEFAULT_RESPAWN_TICKS;
-        this.regenPerSecond = tag.contains("RegenPerSecond") ? tag.getFloat("RegenPerSecond") : DEFAULT_REGEN_PER_SECOND;
-        this.setSkinName(tag.contains("SkinName") ? tag.getString("SkinName") : "");
+        // 存档可能来自旧版本或被手改：读档时统一夹回合法范围，避免 0 / 负数 / NaN 写进逻辑
+        int respawn = tag.contains("RespawnTicks") ? tag.getInt("RespawnTicks") : DEFAULT_RESPAWN_TICKS;
+        this.respawnTicks = Math.max(1, Math.min(respawn, 600 * 20));
+        float regen = tag.contains("RegenPerSecond") ? tag.getFloat("RegenPerSecond") : DEFAULT_REGEN_PER_SECOND;
+        this.regenPerSecond = Float.isFinite(regen)
+                ? Math.max(0.0f, Math.min(regen, 1024.0f)) : DEFAULT_REGEN_PER_SECOND;
+        String skin = tag.contains("SkinName") ? tag.getString("SkinName") : "";
+        this.setSkinName(SkinNames.isValid(skin) ? skin : "");
         this.setHealthLocked(tag.contains("HealthLocked") && tag.getBoolean("HealthLocked"));
         // 存档时如果正躺在地上，读档后直接满血站起来，
         // 避免「死亡后立刻下线，再上线假人一直倒地」的情况。

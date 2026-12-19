@@ -215,9 +215,9 @@ public class TargetDummyScreen extends Screen {
                 .bounds(EFFECT_BTN_X, SKIN_Y - 1, EFFECT_BTN_W, 18).build());
 
         this.hints.clear();
-        this.hint(STATS_X, STATS_Y, 120, 20, "假人的最大血量，修改后回满", "范围 1 – 1024");
-        this.hint(STATS_X, STATS_Y + STATS_STEP, 120, 20, "脱战 5 秒后开始自动回血", "范围 0 – 1024，0 = 关闭");
-        this.hint(STATS_X, STATS_Y + STATS_STEP * 2, 120, 20, "倒地后多少秒原地满血复活", "范围 1 – 600");
+        this.hint(STATS_X, STATS_Y, 120, 20, "假人的最大血量，修改后回满", "范围 1 – 1024 ｜ 回车 = 应用");
+        this.hint(STATS_X, STATS_Y + STATS_STEP, 120, 20, "脱战 5 秒后开始自动回血", "范围 0 – 1024，0 = 关闭 ｜ 回车 = 应用");
+        this.hint(STATS_X, STATS_Y + STATS_STEP * 2, 120, 20, "倒地后多少秒原地满血复活", "范围 1 – 600 ｜ 回车 = 应用");
 
         int btnW = 36;
         this.addRenderableWidget(Button.builder(Component.literal("应用"), button -> this.apply())
@@ -351,9 +351,16 @@ public class TargetDummyScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (this.skinBox != null && this.skinBox.isFocused() && event.isConfirmation()) {
-            this.applySkin();
-            return true;
+        if (event.isConfirmation() && this.skinBox != null) {
+            if (this.skinBox.isFocused()) {
+                this.applySkin();
+                return true;
+            }
+            // 三个数值框也支持回车直接提交，不必再挪鼠标点「应用」
+            if (this.maxHealthBox.isFocused() || this.regenBox.isFocused() || this.respawnBox.isFocused()) {
+                this.apply();
+                return true;
+            }
         }
         return super.keyPressed(event);
     }
